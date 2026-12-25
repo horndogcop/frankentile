@@ -24,7 +24,7 @@ jobs:
       - name: Set up JDK 25
         uses: actions/setup-java@v6
         with:
-          distribution: temurin
+          distribution: zulu
           java-version: "25"
 
       - name: Set up Gradle
@@ -50,7 +50,7 @@ jobs:
       - name: Set up JDK 25
         uses: actions/setup-java@v6
         with:
-          distribution: temurin
+          distribution: zulu
           java-version: "25"
 
       - name: Set up Gradle
@@ -68,7 +68,7 @@ jobs:
       - name: Set up JDK 25
         uses: actions/setup-java@v6
         with:
-          distribution: temurin
+          distribution: zulu
           java-version: "25"
 
       - name: Set up Gradle
@@ -86,7 +86,7 @@ jobs:
       - name: Set up JDK 25
         uses: actions/setup-java@v6
         with:
-          distribution: temurin
+          distribution: zulu
           java-version: "25"
 
       - name: Set up Gradle
