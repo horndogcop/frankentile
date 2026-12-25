@@ -106,28 +106,34 @@ object HordeModelCompatibility {
 
     fun formatRequirementsSummary(req: HordeModelRequirements?): String? {
         if (req == null) return null
+        val minSteps = req.minSteps
+        val maxSteps = req.maxSteps
+        val cfgScale = req.cfgScale
+        val minCfgScale = req.minCfgScale
+        val maxCfgScale = req.maxCfgScale
+        val clipSkip = req.clipSkip
         val parts = buildList {
             when {
-                req.minSteps != null && req.maxSteps != null -> {
-                    if (req.minSteps == req.maxSteps) add("steps ${req.minSteps}") else add("steps ${req.minSteps}–${req.maxSteps}")
+                minSteps != null && maxSteps != null -> {
+                    if (minSteps == maxSteps) add("steps $minSteps") else add("steps $minSteps–$maxSteps")
                 }
-                req.minSteps != null -> add("steps ≥ ${req.minSteps}")
-                req.maxSteps != null -> add("steps ≤ ${req.maxSteps}")
+                minSteps != null -> add("steps ≥ $minSteps")
+                maxSteps != null -> add("steps ≤ $maxSteps")
             }
             when {
-                req.cfgScale != null -> add("CFG ${formatCleanFloat(req.cfgScale)}")
-                req.minCfgScale != null && req.maxCfgScale != null -> {
-                    if (req.minCfgScale == req.maxCfgScale) {
-                        add("CFG ${formatCleanFloat(req.minCfgScale)}")
+                cfgScale != null -> add("CFG ${formatCleanFloat(cfgScale)}")
+                minCfgScale != null && maxCfgScale != null -> {
+                    if (minCfgScale == maxCfgScale) {
+                        add("CFG ${formatCleanFloat(minCfgScale)}")
                     } else {
-                        add("CFG ${formatCleanFloat(req.minCfgScale)}–${formatCleanFloat(req.maxCfgScale)}")
+                        add("CFG ${formatCleanFloat(minCfgScale)}–${formatCleanFloat(maxCfgScale)}")
                     }
                 }
-                req.minCfgScale != null -> add("CFG ≥ ${formatCleanFloat(req.minCfgScale)}")
-                req.maxCfgScale != null -> add("CFG ≤ ${formatCleanFloat(req.maxCfgScale)}")
+                minCfgScale != null -> add("CFG ≥ ${formatCleanFloat(minCfgScale)}")
+                maxCfgScale != null -> add("CFG ≤ ${formatCleanFloat(maxCfgScale)}")
             }
-            if (req.clipSkip != null) {
-                add("clip skip ${req.clipSkip}")
+            if (clipSkip != null) {
+                add("clip skip $clipSkip")
             }
             if (req.samplers.isNotEmpty()) {
                 val preview = req.samplers.take(2).joinToString(", ")
@@ -143,21 +149,26 @@ object HordeModelCompatibility {
         model: HordeModelInfo?,
     ): List<String> {
         val req = model?.requirements ?: return emptyList()
+        val minSteps = req.minSteps
+        val maxSteps = req.maxSteps
+        val cfgScale = req.cfgScale
+        val minCfgScale = req.minCfgScale
+        val maxCfgScale = req.maxCfgScale
         return buildList {
-            if (req.minSteps != null && mode.steps < req.minSteps) {
-                add("Steps (${mode.steps}) below model minimum (${req.minSteps}).")
+            if (minSteps != null && mode.steps < minSteps) {
+                add("Steps (${mode.steps}) below model minimum ($minSteps).")
             }
-            if (req.maxSteps != null && mode.steps > req.maxSteps) {
-                add("Steps (${mode.steps}) above model maximum (${req.maxSteps}).")
+            if (maxSteps != null && mode.steps > maxSteps) {
+                add("Steps (${mode.steps}) above model maximum ($maxSteps).")
             }
-            if (req.cfgScale != null && kotlin.math.abs(mode.cfgScale - req.cfgScale) > 0.05f) {
-                add("Model recommends CFG ${formatCleanFloat(req.cfgScale)} (currently ${formatCleanFloat(mode.cfgScale)}).")
+            if (cfgScale != null && kotlin.math.abs(mode.cfgScale - cfgScale) > 0.05f) {
+                add("Model recommends CFG ${formatCleanFloat(cfgScale)} (currently ${formatCleanFloat(mode.cfgScale)}).")
             } else {
-                if (req.minCfgScale != null && mode.cfgScale < req.minCfgScale) {
-                    add("CFG (${formatCleanFloat(mode.cfgScale)}) below model minimum (${formatCleanFloat(req.minCfgScale)}).")
+                if (minCfgScale != null && mode.cfgScale < minCfgScale) {
+                    add("CFG (${formatCleanFloat(mode.cfgScale)}) below model minimum (${formatCleanFloat(minCfgScale)}).")
                 }
-                if (req.maxCfgScale != null && mode.cfgScale > req.maxCfgScale) {
-                    add("CFG (${formatCleanFloat(mode.cfgScale)}) above model maximum (${formatCleanFloat(req.maxCfgScale)}).")
+                if (maxCfgScale != null && mode.cfgScale > maxCfgScale) {
+                    add("CFG (${formatCleanFloat(mode.cfgScale)}) above model maximum (${formatCleanFloat(maxCfgScale)}).")
                 }
             }
         }
@@ -168,15 +179,21 @@ object HordeModelCompatibility {
         model: HordeModelInfo?,
     ): UpscaleModeConfig.Img2Img {
         val req = model?.requirements ?: return mode
+        val minSteps = req.minSteps
+        val maxSteps = req.maxSteps
+        val cfgScale = req.cfgScale
+        val minCfgScale = req.minCfgScale
+        val maxCfgScale = req.maxCfgScale
+
         var nextSteps = mode.steps
-        if (req.minSteps != null && nextSteps < req.minSteps) nextSteps = req.minSteps
-        if (req.maxSteps != null && nextSteps > req.maxSteps) nextSteps = req.maxSteps
+        if (minSteps != null && nextSteps < minSteps) nextSteps = minSteps
+        if (maxSteps != null && nextSteps > maxSteps) nextSteps = maxSteps
         nextSteps = nextSteps.coerceIn(1, 150)
 
-        var nextCfg = req.cfgScale ?: mode.cfgScale
-        if (req.cfgScale == null) {
-            if (req.minCfgScale != null && nextCfg < req.minCfgScale) nextCfg = req.minCfgScale
-            if (req.maxCfgScale != null && nextCfg > req.maxCfgScale) nextCfg = req.maxCfgScale
+        var nextCfg = cfgScale ?: mode.cfgScale
+        if (cfgScale == null) {
+            if (minCfgScale != null && nextCfg < minCfgScale) nextCfg = minCfgScale
+            if (maxCfgScale != null && nextCfg > maxCfgScale) nextCfg = maxCfgScale
         }
         nextCfg = nextCfg.coerceIn(1f, 30f)
 
