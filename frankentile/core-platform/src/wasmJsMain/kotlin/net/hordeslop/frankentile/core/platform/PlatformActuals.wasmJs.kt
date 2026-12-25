@@ -136,6 +136,170 @@ private fun jsEncodeRgba(
     })()""",
 )
 
+private fun jsIdbPut(
+    encodedKey: String,
+    base64: String,
+    onOk: () -> Unit,
+    onErr: (String) -> Unit,
+): Unit = js(
+    """(() => {
+        try {
+            if (typeof indexedDB === 'undefined') { onErr('IDB_UNAVAILABLE'); return; }
+            const req = indexedDB.open('frankentile_blobs', 1);
+            req.onupgradeneeded = () => {
+                const db = req.result;
+                if (!db.objectStoreNames.contains('blobs')) db.createObjectStore('blobs');
+            };
+            req.onerror = () => onErr('IDB_UNAVAILABLE');
+            req.onsuccess = () => {
+                try {
+                    const db = req.result;
+                    const bin = atob(base64);
+                    const bytes = new Uint8Array(bin.length);
+                    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                    const tx = db.transaction('blobs', 'readwrite');
+                    tx.objectStore('blobs').put(bytes, encodedKey);
+                    tx.oncomplete = () => { db.close(); onOk(); };
+                    tx.onerror = () => { const msg = tx.error ? String(tx.error.message || tx.error.name) : 'write failed'; db.close(); onErr(msg); };
+                    tx.onabort = () => { const msg = tx.error ? String(tx.error.message || tx.error.name) : 'write aborted'; db.close(); onErr(msg); };
+                } catch (e) { onErr(String(e && e.message ? e.message : e)); }
+            };
+        } catch (_) { onErr('IDB_UNAVAILABLE'); }
+    })()""",
+)
+
+private fun jsIdbGet(
+    encodedKey: String,
+    onOk: (Boolean, String) -> Unit,
+    onErr: (String) -> Unit,
+): Unit = js(
+    """(() => {
+        try {
+            if (typeof indexedDB === 'undefined') { onErr('IDB_UNAVAILABLE'); return; }
+            const req = indexedDB.open('frankentile_blobs', 1);
+            req.onupgradeneeded = () => {
+                const db = req.result;
+                if (!db.objectStoreNames.contains('blobs')) db.createObjectStore('blobs');
+            };
+            req.onerror = () => onErr('IDB_UNAVAILABLE');
+            req.onsuccess = () => {
+                try {
+                    const db = req.result;
+                    const tx = db.transaction('blobs', 'readonly');
+                    const getReq = tx.objectStore('blobs').get(encodedKey);
+                    getReq.onsuccess = () => {
+                        const val = getReq.result;
+                        if (val == null) { db.close(); onOk(false, ''); return; }
+                        const bytes = val instanceof Uint8Array ? val : new Uint8Array(val);
+                        let str = '';
+                        const chunk = 0x8000;
+                        for (let i = 0; i < bytes.length; i += chunk) {
+                            str += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+                        }
+                        db.close();
+                        onOk(true, btoa(str));
+                    };
+                    getReq.onerror = () => { const msg = getReq.error ? String(getReq.error.message || getReq.error.name) : 'read failed'; db.close(); onErr(msg); };
+                } catch (e) { onErr(String(e && e.message ? e.message : e)); }
+            };
+        } catch (_) { onErr('IDB_UNAVAILABLE'); }
+    })()""",
+)
+
+private fun jsIdbDelete(
+    encodedKey: String,
+    onOk: () -> Unit,
+    onErr: (String) -> Unit,
+): Unit = js(
+    """(() => {
+        try {
+            if (typeof indexedDB === 'undefined') { onErr('IDB_UNAVAILABLE'); return; }
+            const req = indexedDB.open('frankentile_blobs', 1);
+            req.onupgradeneeded = () => {
+                const db = req.result;
+                if (!db.objectStoreNames.contains('blobs')) db.createObjectStore('blobs');
+            };
+            req.onerror = () => onErr('IDB_UNAVAILABLE');
+            req.onsuccess = () => {
+                try {
+                    const db = req.result;
+                    const tx = db.transaction('blobs', 'readwrite');
+                    tx.objectStore('blobs').delete(encodedKey);
+                    tx.oncomplete = () => { db.close(); onOk(); };
+                    tx.onerror = () => { const msg = tx.error ? String(tx.error.message || tx.error.name) : 'delete failed'; db.close(); onErr(msg); };
+                } catch (e) { onErr(String(e && e.message ? e.message : e)); }
+            };
+        } catch (_) { onErr('IDB_UNAVAILABLE'); }
+    })()""",
+)
+
+private fun jsIdbKeys(
+    onOk: (String) -> Unit,
+    onErr: (String) -> Unit,
+): Unit = js(
+    """(() => {
+        try {
+            if (typeof indexedDB === 'undefined') { onErr('IDB_UNAVAILABLE'); return; }
+            const req = indexedDB.open('frankentile_blobs', 1);
+            req.onupgradeneeded = () => {
+                const db = req.result;
+                if (!db.objectStoreNames.contains('blobs')) db.createObjectStore('blobs');
+            };
+            req.onerror = () => onErr('IDB_UNAVAILABLE');
+            req.onsuccess = () => {
+                try {
+                    const db = req.result;
+                    const tx = db.transaction('blobs', 'readonly');
+                    const kReq = tx.objectStore('blobs').getAllKeys();
+                    kReq.onsuccess = () => {
+                        const list = (kReq.result || []).map(String);
+                        db.close();
+                        onOk(list.join('\n'));
+                    };
+                    kReq.onerror = () => { const msg = kReq.error ? String(kReq.error.message || kReq.error.name) : 'keys failed'; db.close(); onErr(msg); };
+                } catch (e) { onErr(String(e && e.message ? e.message : e)); }
+            };
+        } catch (_) { onErr('IDB_UNAVAILABLE'); }
+    })()""",
+)
+
+private fun jsIdbTotalBytes(
+    onOk: (Double) -> Unit,
+    onErr: (String) -> Unit,
+): Unit = js(
+    """(() => {
+        try {
+            if (typeof indexedDB === 'undefined') { onErr('IDB_UNAVAILABLE'); return; }
+            const req = indexedDB.open('frankentile_blobs', 1);
+            req.onupgradeneeded = () => {
+                const db = req.result;
+                if (!db.objectStoreNames.contains('blobs')) db.createObjectStore('blobs');
+            };
+            req.onerror = () => onErr('IDB_UNAVAILABLE');
+            req.onsuccess = () => {
+                try {
+                    const db = req.result;
+                    const tx = db.transaction('blobs', 'readonly');
+                    let total = 0;
+                    const cursorReq = tx.objectStore('blobs').openCursor();
+                    cursorReq.onsuccess = () => {
+                        const cursor = cursorReq.result;
+                        if (cursor) {
+                            const val = cursor.value;
+                            if (val && typeof val.byteLength === 'number') total += val.byteLength;
+                            cursor.continue();
+                        } else {
+                            db.close();
+                            onOk(total);
+                        }
+                    };
+                    cursorReq.onerror = () => { const msg = cursorReq.error ? String(cursorReq.error.message || cursorReq.error.name) : 'size failed'; db.close(); onErr(msg); };
+                } catch (e) { onErr(String(e && e.message ? e.message : e)); }
+            };
+        } catch (_) { onErr('IDB_UNAVAILABLE'); }
+    })()""",
+)
+
 private class WasmImageCodec : ImageCodec {
     override suspend fun decodeMetadata(bytes: ByteArray, fileName: String?): ImageMetadata {
         val format = PlatformCodecHelpers.detectUploadFormat(bytes)
@@ -241,26 +405,102 @@ private class WasmSecureKeyStore : SecureKeyStore {
 }
 
 /**
- * In-memory tile blob cache for Web/Wasm to avoid hitting localStorage's ~5MB quota during
- * multi-megapixel upscales. OPFS/IndexedDB persistence can be layered in later.
+ * IndexedDB-backed binary [BlobStorage] for Web/Wasm so large tile blobs persist across
+ * reloads without hitting localStorage's ~5MB limit. Uses hex-encoded keys matching native
+ * platforms, and gracefully falls back to an in-memory map if IndexedDB itself is blocked
+ * or unavailable (while still surfacing real write/quota errors).
  */
 private class WasmBlobStorage : BlobStorage {
-    private val blobs = LinkedHashMap<String, ByteArray>()
+    private val memoryFallback = LinkedHashMap<String, ByteArray>()
+    private var useMemoryFallback = false
+
+    private suspend fun <T> withIdbFallback(
+        fallback: () -> T,
+        idbOp: (onErr: (String) -> Unit, onFinish: (T) -> Unit) -> Unit,
+    ): T {
+        if (useMemoryFallback) return fallback()
+        return try {
+            suspendCancellableCoroutine { cont ->
+                idbOp(
+                    { msg -> if (cont.isActive) cont.resumeWithException(IllegalStateException(msg)) },
+                    { value -> if (cont.isActive) cont.resume(value) },
+                )
+            }
+        } catch (e: IllegalStateException) {
+            if (e.message == IDB_UNAVAILABLE) {
+                useMemoryFallback = true
+                fallback()
+            } else {
+                throw e
+            }
+        }
+    }
 
     override suspend fun put(key: String, bytes: ByteArray) {
-        blobs[key] = bytes.copyOf()
+        val encodedKey = PlatformCodecHelpers.encodeStorageKey(key)
+        val b64 = PlatformCodecHelpers.base64Encode(bytes)
+        withIdbFallback(
+            fallback = { memoryFallback[key] = bytes.copyOf() },
+            idbOp = { onErr, onFinish ->
+                jsIdbPut(encodedKey = encodedKey, base64 = b64, onOk = { onFinish(Unit) }, onErr = onErr)
+            },
+        )
     }
 
-    override suspend fun get(key: String): ByteArray? = blobs[key]?.copyOf()
+    override suspend fun get(key: String): ByteArray? {
+        val encodedKey = PlatformCodecHelpers.encodeStorageKey(key)
+        return withIdbFallback(
+            fallback = { memoryFallback[key]?.copyOf() },
+            idbOp = { onErr, onFinish ->
+                jsIdbGet(
+                    encodedKey = encodedKey,
+                    onOk = { found, b64 -> onFinish(if (found) PlatformCodecHelpers.base64Decode(b64) else null) },
+                    onErr = onErr,
+                )
+            },
+        )
+    }
 
     override suspend fun delete(key: String) {
-        blobs.remove(key)
+        val encodedKey = PlatformCodecHelpers.encodeStorageKey(key)
+        withIdbFallback(
+            fallback = { memoryFallback.remove(key) },
+            idbOp = { onErr, onFinish ->
+                jsIdbDelete(encodedKey = encodedKey, onOk = { onFinish(Unit) }, onErr = onErr)
+            },
+        )
     }
 
-    override suspend fun keys(prefix: String): List<String> =
-        blobs.keys.filter { it.startsWith(prefix) }.sorted()
+    override suspend fun keys(prefix: String): List<String> = withIdbFallback(
+        fallback = { memoryFallback.keys.filter { it.startsWith(prefix) }.sorted() },
+        idbOp = { onErr, onFinish ->
+            jsIdbKeys(
+                onOk = { joined ->
+                    val decoded = if (joined.isEmpty()) {
+                        emptyList()
+                    } else {
+                        joined.split('\n')
+                            .mapNotNull { PlatformCodecHelpers.decodeStorageKey(it) }
+                            .filter { it.startsWith(prefix) }
+                            .sorted()
+                    }
+                    onFinish(decoded)
+                },
+                onErr = onErr,
+            )
+        },
+    )
 
-    override suspend fun totalBytes(): Long = blobs.values.sumOf { it.size.toLong() }
+    override suspend fun totalBytes(): Long = withIdbFallback(
+        fallback = { memoryFallback.values.sumOf { it.size.toLong() } },
+        idbOp = { onErr, onFinish ->
+            jsIdbTotalBytes(onOk = { bytes -> onFinish(bytes.toLong()) }, onErr = onErr)
+        },
+    )
+
+    private companion object {
+        const val IDB_UNAVAILABLE = "IDB_UNAVAILABLE"
+    }
 }
 
 private class WasmAtomicTextStore : AtomicTextStore {
