@@ -41,6 +41,7 @@ android {
 dependencies {
     implementation(projects.uiShell)
     implementation(projects.corePlatform)
+    implementation(compose.foundation)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.ktx)
 }
