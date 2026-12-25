@@ -124,6 +124,11 @@ sealed interface UpscaleModeConfig {
         val finalResizeWidth: Int? = null,
         val finalResizeHeight: Int? = null,
     ) : UpscaleModeConfig {
+        init {
+            require(finalResizeWidth == null || finalResizeWidth > 0) { "finalResizeWidth must be positive" }
+            require(finalResizeHeight == null || finalResizeHeight > 0) { "finalResizeHeight must be positive" }
+        }
+
         override val scaleFactor: Int get() = upscaler.scaleFactor
     }
 
@@ -142,6 +147,13 @@ sealed interface UpscaleModeConfig {
         val nsfw: Boolean = false,
         val censorNsfw: Boolean = true,
     ) : UpscaleModeConfig {
+        init {
+            require(denoisingStrength in 0f..1f) { "denoisingStrength must be in 0..1" }
+            require(steps > 0) { "steps must be positive" }
+            require(cfgScale > 0f) { "cfgScale must be positive" }
+            require(inlineUpscaleFactor in setOf(1, 2, 4)) { "inlineUpscaleFactor must be 1, 2, or 4" }
+        }
+
         override val scaleFactor: Int get() = inlineUpscaleFactor
     }
 }
@@ -164,8 +176,12 @@ data class TileConfig(
         require(tileSize >= 64 && tileSize % 64 == 0) { "tileSize must be a positive multiple of 64" }
         require(overlap >= 0 && overlap < tileSize / 2) { "overlap must be in [0, tileSize / 2)" }
         require(scaleFactor in setOf(1, 2, 4)) { "scaleFactor must be 1, 2, or 4" }
+        require(featherWidthPx >= 0) { "featherWidthPx must be non-negative" }
+        require(colorMatchClamp in 0f..1f) { "colorMatchClamp must be in 0..1" }
         require(uploadQuality in 1..100) { "uploadQuality must be in 1..100" }
     }
+
+    val stride: Int get() = tileSize - overlap
 }
 
 @Serializable
@@ -185,7 +201,10 @@ data class TileRect(
     val targetY: Int,
     val targetWidth: Int,
     val targetHeight: Int,
-)
+) {
+    val paddedWidth: Int get() = srcWidth + padLeft + padRight
+    val paddedHeight: Int get() = srcHeight + padTop + padBottom
+}
 
 @Serializable
 data class TilePlan(
@@ -197,7 +216,9 @@ data class TilePlan(
     val rows: Int,
     val config: TileConfig,
     val tiles: List<TileRect>,
-)
+) {
+    val totalTiles: Int get() = tiles.size
+}
 
 @Serializable
 data class TileOverride(
@@ -234,7 +255,11 @@ data class ExportConfig(
     val format: ExportFormat = ExportFormat.MATCH_SOURCE,
     val quality: Int = 92,
     val stripMetadata: Boolean = true,
-)
+) {
+    init {
+        require(quality in 1..100) { "quality must be in 1..100" }
+    }
+}
 
 @Serializable
 data class RateLimitState(
@@ -291,6 +316,13 @@ data class AppSettings(
     val defaultTileConfig: TileConfig = TileConfig(),
     val defaultExportConfig: ExportConfig = ExportConfig(),
 ) {
+    init {
+        require(maxConcurrentTiles >= 1) { "maxConcurrentTiles must be at least 1" }
+        require(minPollIntervalMs >= 100L) { "minPollIntervalMs must be at least 100ms" }
+        require(maxPollIntervalMs >= minPollIntervalMs) { "maxPollIntervalMs must be >= minPollIntervalMs" }
+        require(autoRetryCount in 0..5) { "autoRetryCount must be in 0..5" }
+    }
+
     companion object {
         const val DEFAULT_HORDE_BASE_URL = "https://aihorde.net/api/v2"
         const val ANONYMOUS_API_KEY = "0000000000"
