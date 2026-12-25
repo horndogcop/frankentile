@@ -70,6 +70,14 @@ enum class ThemeMode {
 }
 
 @Serializable
+enum class NavigationLayoutMode {
+    ADAPTIVE,
+    TOP_TABS,
+    BOTTOM_BAR,
+    MENU_DRIVEN,
+}
+
+@Serializable
 enum class DiagnosticOverlayMode {
     FEATHERED,
     HARD_CUT,
@@ -332,6 +340,7 @@ data class AppSettings(
     val autoRetryCount: Int = 2,
     val keepScreenAwake: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val navigationLayoutMode: NavigationLayoutMode = NavigationLayoutMode.ADAPTIVE,
     val defaultTileConfig: TileConfig = TileConfig(),
     val defaultExportConfig: ExportConfig = ExportConfig(),
 ) {

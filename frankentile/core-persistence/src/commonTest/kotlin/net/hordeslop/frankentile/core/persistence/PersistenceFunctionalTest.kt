@@ -7,6 +7,7 @@ import kotlinx.coroutines.test.runTest
 import net.hordeslop.frankentile.core.model.AlchemistUpscaler
 import net.hordeslop.frankentile.core.model.JobId
 import net.hordeslop.frankentile.core.model.JobStatus
+import net.hordeslop.frankentile.core.model.NavigationLayoutMode
 import net.hordeslop.frankentile.core.model.ThemeMode
 import net.hordeslop.frankentile.core.model.TileConfig
 import net.hordeslop.frankentile.core.model.TileId
@@ -85,6 +86,7 @@ class PersistenceFunctionalTest {
                 trustedWorkers = true,
                 maxConcurrentTiles = 4,
                 themeMode = ThemeMode.DARK,
+                navigationLayoutMode = NavigationLayoutMode.MENU_DRIVEN,
             )
         }
 
@@ -94,6 +96,7 @@ class PersistenceFunctionalTest {
         assertTrue(loaded.trustedWorkers)
         assertEquals(4, loaded.maxConcurrentTiles)
         assertEquals(ThemeMode.DARK, loaded.themeMode)
+        assertEquals(NavigationLayoutMode.MENU_DRIVEN, loaded.navigationLayoutMode)
 
         // Corrupt JSON falls back cleanly to defaults and reports error.
         disk.write("settings.json", "{not valid json")
@@ -102,6 +105,7 @@ class PersistenceFunctionalTest {
         val fallback = store3.get()
         assertTrue(corruptSeen)
         assertEquals(ThemeMode.SYSTEM, fallback.themeMode)
+        assertEquals(NavigationLayoutMode.ADAPTIVE, fallback.navigationLayoutMode)
         assertEquals(2, fallback.maxConcurrentTiles)
     }
 
