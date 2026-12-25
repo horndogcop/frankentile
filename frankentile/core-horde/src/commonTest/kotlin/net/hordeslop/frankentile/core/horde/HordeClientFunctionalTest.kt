@@ -384,6 +384,11 @@ class HordeClientFunctionalTest {
                 headers = mapOf(HttpHeaders.RetryAfter to "3"),
             ),
             ErrorMappingCase(
+                status = HttpStatusCode.NotFound,
+                body = """{"message":"User with api_key 'bad' not found.","rc":"UserNotFound"}""",
+                expectedError = FrankenTileError.InvalidApiKey,
+            ),
+            ErrorMappingCase(
                 status = HttpStatusCode.BadRequest,
                 body = """{"errors":{"prompt":"'' should be non-empty"},"message":"Input payload validation failed"}""",
                 expectedError = FrankenTileError.BadRequest(
@@ -401,6 +406,18 @@ class HordeClientFunctionalTest {
             ).error
             assertEquals(case.expectedError, err)
         }
+
+        val badKeyEngine = MockEngine {
+            respond(
+                content = """{"message":"User with api_key 'bad-key' not found.","rc":"UserNotFound"}""",
+                status = HttpStatusCode.NotFound,
+                headers = jsonHeaders(),
+            )
+        }
+        val badKeyErr = assertIs<HordeCallException>(
+            createClient(badKeyEngine).findUser("bad-key").exceptionOrNull(),
+        ).error
+        assertEquals(FrankenTileError.InvalidApiKey, badKeyErr)
 
         val badReq = FrankenTileError.BadRequest(
             message = "Input payload validation failed",

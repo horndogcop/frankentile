@@ -598,7 +598,7 @@ class KtorHordeClient(
             ?: "HTTP ${response.status.value}"
         val fieldErrors = extractFieldErrors(errorBody?.errors)
 
-        if (rc.equals("InvalidAPIKey", ignoreCase = true)) {
+        if (rc.equals("InvalidAPIKey", ignoreCase = true) || rc.equals("UserNotFound", ignoreCase = true)) {
             return FrankenTileError.InvalidApiKey
         }
         if (rc.equals("KudosUpfront", ignoreCase = true) || rc.equals("InsufficientKudos", ignoreCase = true)) {
