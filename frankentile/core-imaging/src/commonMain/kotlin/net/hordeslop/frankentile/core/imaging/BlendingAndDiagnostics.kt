@@ -2,6 +2,7 @@
 
 package net.hordeslop.frankentile.core.imaging
 
+import kotlinx.coroutines.yield
 import net.hordeslop.frankentile.core.model.ColorMatchMode
 import net.hordeslop.frankentile.core.model.FeatherCurve
 import net.hordeslop.frankentile.core.model.TilePlan
@@ -52,12 +53,16 @@ class DefaultFeatherMask : FeatherMask {
 
     private fun evaluateCurve(t: Float, curve: FeatherCurve): Float = when (curve) {
         FeatherCurve.LINEAR -> t
-        FeatherCurve.COSINE -> (0.5 - 0.5 * cos(PI * t)).toFloat()
+        FeatherCurve.COSINE -> cosineLut[(t * COSINE_LUT_SIZE).toInt().coerceIn(0, COSINE_LUT_SIZE)]
         FeatherCurve.SMOOTHSTEP -> t * t * (3f - 2f * t)
     }
 
     private companion object {
         const val MIN_POSITIVE_WEIGHT = 1e-4f
+        const val COSINE_LUT_SIZE = 256
+        val cosineLut: FloatArray = FloatArray(COSINE_LUT_SIZE + 1) { i ->
+            (0.5 - 0.5 * cos(PI * (i.toDouble() / COSINE_LUT_SIZE.toDouble()))).toFloat()
+        }
     }
 }
 
@@ -287,6 +292,7 @@ class DefaultStreamingStitcher(
 
             activeTiles.entries.removeAll { it.value.rect.targetY + it.value.rect.targetHeight <= bandBottom }
             bandTop = bandBottom
+            if (bandTop < outH) yield()
         }
 
         return RawPixelImage(width = outW, height = outH, rgba = outputBytes, hasAlpha = hasAlpha)

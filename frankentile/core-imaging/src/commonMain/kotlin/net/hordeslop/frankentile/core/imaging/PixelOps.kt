@@ -35,14 +35,21 @@ internal object PixelOps {
 
     fun srgbToLinear(byteValue: Byte): Float = srgbToLinearLut[byteToInt(byteValue)]
 
-    fun linearToSrgb(linearValue: Float): Byte {
-        val c = linearValue.coerceIn(0f, 1f).toDouble()
+    private const val LINEAR_LUT_SIZE = 4096
+
+    private val linearToSrgbLut: ByteArray = ByteArray(LINEAR_LUT_SIZE + 1) { i ->
+        val c = i.toDouble() / LINEAR_LUT_SIZE.toDouble()
         val srgb = if (c <= LINEAR_SRGB_THRESHOLD) {
             c * 12.92
         } else {
             1.055 * c.pow(1.0 / 2.4) - 0.055
         }
-        return clampByte(srgb.toFloat())
+        clampByte(srgb.toFloat())
+    }
+
+    fun linearToSrgb(linearValue: Float): Byte {
+        val idx = (linearValue.coerceIn(0f, 1f) * LINEAR_LUT_SIZE).roundToInt()
+        return linearToSrgbLut[idx]
     }
 
     /** Reflects an out-of-bounds index cleanly into [0, size - 1] without repeating the edge pixel. */
