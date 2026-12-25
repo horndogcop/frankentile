@@ -12,4 +12,7 @@
 -keepclasseswithmembers class net.hordeslop.frankentile.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
+-keep class net.hordeslop.frankentile.core.model.** { *; }
 -dontwarn io.ktor.**
+-dontwarn javax.annotation.**
+-dontwarn org.slf4j.**

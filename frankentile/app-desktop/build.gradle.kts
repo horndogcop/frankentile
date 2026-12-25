@@ -32,7 +32,21 @@ compose.desktop {
         nativeDistributions {
             packageName = "FrankenTile"
             packageVersion = "0.1.0"
+            description = "100% client-side tiled image upscaler for AI Horde"
+            vendor = "FrankenTile"
+            licenseFile.set(rootProject.file("../LICENSE-APACHE"))
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
+            linux {
+                packageName = "frankentile"
+                shortcut = true
+            }
+            windows {
+                menuGroup = "FrankenTile"
+                shortcut = true
+            }
+            macOS {
+                bundleID = "net.hordeslop.frankentile"
+            }
         }
     }
 }
