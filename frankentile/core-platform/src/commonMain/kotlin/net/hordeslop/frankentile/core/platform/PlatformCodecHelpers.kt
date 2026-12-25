@@ -127,9 +127,16 @@ internal object PlatformCodecHelpers {
         return false
     }
 
+    fun base64Encode(bytes: ByteArray): String = FrankenTileBase64.encode(bytes)
+
+    fun base64Decode(input: String): ByteArray = FrankenTileBase64.decode(input)
+}
+
+/** Shared pure-Kotlin standard Base64 encoder/decoder reused across :core-platform and :core-orchestrator. */
+object FrankenTileBase64 {
     private const val B64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
-    fun base64Encode(bytes: ByteArray): String {
+    fun encode(bytes: ByteArray): String {
         if (bytes.isEmpty()) return ""
         val out = StringBuilder(((bytes.size + 2) / 3) * 4)
         var i = 0
@@ -149,7 +156,7 @@ internal object PlatformCodecHelpers {
         return out.toString()
     }
 
-    fun base64Decode(input: String): ByteArray {
+    fun decode(input: String): ByteArray {
         val clean = input.filter { it != '\n' && it != '\r' && it != ' ' && it != '\t' }
         if (clean.isEmpty()) return ByteArray(0)
         val out = ArrayList<Byte>((clean.length / 4) * 3)
