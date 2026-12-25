@@ -166,7 +166,6 @@ class DefaultStreamingStitcher(
     private val featherMask: FeatherMask = DefaultFeatherMask(),
     private val colorMatcher: ColorMatcher = DefaultColorMatcher(),
     private val resizer: ImageResizer = DefaultImageResizer(),
-    private val edgePadder: EdgePadder = DefaultEdgePadder(),
     private val bandHeightPx: Int = DEFAULT_BAND_HEIGHT_PX,
 ) : StreamingStitcher {
     init {
@@ -185,28 +184,9 @@ class DefaultStreamingStitcher(
         val featherPx = min(plan.config.featherWidthPx, plan.config.overlap) * scale
         var hasAlpha = sourceReference?.hasAlpha == true
 
-        // Prepare each tile once (crop padding, align size, apply source-anchored color match).
-        val preparedTiles = ArrayList<PreparedTile>(plan.tiles.size)
-        for (tile in plan.tiles) {
-            val raw = tileProvider(tile)
-            if (raw.hasAlpha) hasAlpha = true
-            val cropped = cropAndAlignTile(raw, tile, scale)
-            val matched = if (sourceReference != null && plan.config.colorMatchMode != ColorMatchMode.NONE) {
-                val srcSlice = edgePadder.extractAndPad(sourceReference, tile, plan.config.edgePaddingMode)
-                val croppedSrc = cropRegion(srcSlice, tile.padLeft, tile.padTop, tile.srcWidth, tile.srcHeight)
-                colorMatcher.matchToSource(
-                    tile = cropped,
-                    sourceReference = croppedSrc,
-                    mode = plan.config.colorMatchMode,
-                    clampStrength = plan.config.colorMatchClamp,
-                )
-            } else {
-                cropped
-            }
-            preparedTiles.add(PreparedTile(tile, matched))
-        }
+        // Keep only tiles intersecting the current row band so peak memory scales with one tile row.
+        val activeTiles = LinkedHashMap<String, PreparedTile>()
 
-        // Accumulate output strictly in horizontal row bands to keep float scratch buffers bounded.
         var bandTop = 0
         while (bandTop < outH) {
             val bandBottom = min(bandTop + bandHeightPx, outH)
@@ -219,12 +199,29 @@ class DefaultStreamingStitcher(
             val accA = FloatArray(bandPixels)
             val accW = FloatArray(bandPixels)
 
-            for (entry in preparedTiles) {
-                val rect = entry.rect
-                val img = entry.image
+            for (rect in plan.tiles) {
                 val tileTop = rect.targetY
                 val tileBottom = rect.targetY + rect.targetHeight
                 if (tileBottom <= bandTop || tileTop >= bandBottom) continue
+
+                val entry = activeTiles[rect.id.value] ?: run {
+                    val raw = tileProvider(rect)
+                    if (raw.hasAlpha) hasAlpha = true
+                    val cropped = cropAndAlignTile(raw, rect, scale)
+                    val matched = if (sourceReference != null && plan.config.colorMatchMode != ColorMatchMode.NONE) {
+                        val croppedSrc = cropRegion(sourceReference, rect.srcX, rect.srcY, rect.srcWidth, rect.srcHeight)
+                        colorMatcher.matchToSource(
+                            tile = cropped,
+                            sourceReference = croppedSrc,
+                            mode = plan.config.colorMatchMode,
+                            clampStrength = plan.config.colorMatchClamp,
+                        )
+                    } else {
+                        cropped
+                    }
+                    PreparedTile(rect, matched).also { activeTiles[rect.id.value] = it }
+                }
+                val img = entry.image
 
                 val yStart = max(tileTop, bandTop)
                 val yEnd = min(tileBottom, bandBottom)
@@ -288,6 +285,7 @@ class DefaultStreamingStitcher(
                 }
             }
 
+            activeTiles.entries.removeAll { it.value.rect.targetY + it.value.rect.targetHeight <= bandBottom }
             bandTop = bandBottom
         }
 
