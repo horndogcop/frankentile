@@ -845,15 +845,21 @@ private fun TilingConfigCard(
     onUpdateTileConfig: (TileConfig) -> Unit,
 ) {
     val cfg = job.plan.config
+    val sampleTile = job.plan.tiles.firstOrNull()
+    val actualTileLabel = if (sampleTile != null) {
+        " · ${sampleTile.srcWidth}×${sampleTile.srcHeight} px"
+    } else {
+        ""
+    }
 
     FtSurfaceCard {
         FtSectionHeader(
             title = "Tiling & Stitching",
-            subtitle = "${job.plan.cols} × ${job.plan.rows} = ${job.plan.totalTiles} tile(s) · stride ${cfg.stride} px",
+            subtitle = "${job.plan.cols} × ${job.plan.rows} = ${job.plan.totalTiles} tile(s)$actualTileLabel · overlap ${cfg.overlap} px",
         )
 
         FtOptionRow(
-            label = "Tile Size (px)",
+            label = "Max Tile Size (px)",
             options = listOf(256, 512, 768, 1024),
             selected = cfg.tileSize,
             optionLabel = { "$it" },
