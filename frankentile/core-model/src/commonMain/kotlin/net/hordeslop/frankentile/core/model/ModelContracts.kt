@@ -188,7 +188,7 @@ data class TileConfig(
     val featherWidthPx: Int = 64,
     val colorMatchMode: ColorMatchMode = ColorMatchMode.LINEAR_GAIN_OFFSET,
     val colorMatchClamp: Float = 0.15f,
-    val uploadFormat: UploadFormat = UploadFormat.WEBP,
+    val uploadFormat: UploadFormat = UploadFormat.PNG,
     val uploadQuality: Int = 92,
     val stripTransparentRgb: Boolean = true,
 ) {
@@ -278,7 +278,7 @@ enum class TileStatus {
 
 @Serializable
 data class ExportConfig(
-    val format: ExportFormat = ExportFormat.MATCH_SOURCE,
+    val format: ExportFormat = ExportFormat.PNG,
     val quality: Int = 92,
     val stripMetadata: Boolean = true,
 ) {
