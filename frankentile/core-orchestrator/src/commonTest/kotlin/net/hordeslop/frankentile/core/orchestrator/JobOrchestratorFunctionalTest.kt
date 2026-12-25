@@ -185,14 +185,42 @@ class JobOrchestratorFunctionalTest {
             slowWorkers: Boolean,
         ): Result<HordeTaskId> {
             submitCount++
-            return Result.success(HordeTaskId("gen-$submitCount"))
+            if (failNextSubmits > 0) {
+                failNextSubmits--
+                return Result.failure(HordeCallException(FrankenTileError.Network("transient 502")))
+            }
+            if (mode.prompt.isBlank()) {
+                return Result.failure(
+                    HordeCallException(
+                        FrankenTileError.BadRequest(
+                            message = "Input payload validation failed",
+                            fieldErrors = mapOf("prompt" to "'' should be non-empty"),
+                        ),
+                    ),
+                )
+            }
+            val id = HordeTaskId("gen-$submitCount")
+            val url = "https://r2.example.com/${id.value}.png"
+            if (url !in imageMap) {
+                registerImage(url, SyntheticPixelFixtures.solidRgba(width, height, 60, 140, 220))
+            }
+            return Result.success(id)
         }
 
         override suspend fun checkGeneration(id: HordeTaskId): Result<GenerationCheckResult> =
             Result.success(GenerationCheckResult(true, false, 0, 0, 1, 0))
 
         override suspend fun getGenerationStatus(id: HordeTaskId): Result<List<GenerationImageResult>> =
-            Result.success(emptyList())
+            Result.success(
+                listOf(
+                    GenerationImageResult(
+                        imageUrlOrBase64 = "https://r2.example.com/${id.value}.png",
+                        workerName = "w-gen",
+                        seed = "42",
+                        censored = false,
+                    ),
+                ),
+            )
 
         override suspend fun cancelGeneration(id: HordeTaskId): Result<List<GenerationImageResult>> {
             cancelCalls += id
@@ -398,5 +426,71 @@ class JobOrchestratorFunctionalTest {
 
         h.orch.reconcileActiveGenerations(h.jobId)
         assertEquals(TileStatus.FAILED, h.repo.getById(h.jobId)?.tiles?.get(tileId.value)?.status)
+    }
+
+    @Test
+    fun failedTileAfterMaxAttemptsAllowsManualRetryAndResume() = runTest {
+        val h = setupHarness(sourceW = 100, sourceH = 100, tileSize = 128, overlap = 0, autoRetry = 2)
+        h.horde.failNextSubmits = 3
+        h.orch.startJob(h.jobId)
+
+        val tileId = h.repo.getById(h.jobId)!!.plan.tiles.first().id
+        val failedCp = h.repo.getById(h.jobId)!!.tiles[tileId.value]!!
+        assertEquals(JobStatus.FAILED, h.repo.getById(h.jobId)!!.status)
+        assertEquals(TileStatus.FAILED, failedCp.status)
+        assertEquals(3, failedCp.attempts)
+        assertEquals("Network error: transient 502", failedCp.lastError)
+
+        // Manual retryTile must reset attempts and complete cleanly even though attempts == maxAttempts.
+        h.orch.retryTile(h.jobId, tileId, override = null)
+        val afterManualRetry = h.repo.getById(h.jobId)!!
+        assertEquals(TileStatus.COMPLETED, afterManualRetry.tiles[tileId.value]?.status)
+        assertEquals(1, afterManualRetry.tiles[tileId.value]?.attempts)
+        assertEquals(null, afterManualRetry.tiles[tileId.value]?.lastError)
+    }
+
+    @Test
+    fun badRequest400DoesNotAutoRetrySurfacesErrorAndAllowsRetryAfterChangingParams() = runTest {
+        val h = setupHarness(sourceW = 100, sourceH = 100, tileSize = 128, overlap = 0, autoRetry = 2)
+        val initial = h.repo.getById(h.jobId)!!
+        val badMode = UpscaleModeConfig.Img2Img(model = "DreamShaper XL", prompt = "")
+        val badPlan = DefaultTilePlanner().plan(
+            sourceWidth = 100,
+            sourceHeight = 100,
+            config = TileConfig(tileSize = 128, overlap = 0, scaleFactor = badMode.scaleFactor),
+            mode = badMode,
+        )
+        h.repo.upsert(initial.copy(mode = badMode, plan = badPlan))
+
+        h.orch.startJob(h.jobId)
+
+        // 400 BadRequest must NOT waste auto-retries (1 attempt only) and must expose readable error details.
+        assertEquals(1, h.horde.submitCount)
+        val failedJob = h.repo.getById(h.jobId)!!
+        val tileId = failedJob.plan.tiles.first().id
+        val failedCp = failedJob.tiles[tileId.value]!!
+        assertEquals(JobStatus.FAILED, failedJob.status)
+        assertEquals(TileStatus.FAILED, failedCp.status)
+        assertEquals(
+            "Bad request: Input payload validation failed (prompt: '' should be non-empty)",
+            failedCp.lastError,
+        )
+        assertEquals(
+            FrankenTileError.BadRequest(
+                message = "Input payload validation failed",
+                fieldErrors = mapOf("prompt" to "'' should be non-empty"),
+            ),
+            h.orch.activeJobState.value.lastError,
+        )
+
+        // Fix the missing prompt parameter and verify BOTH retryTile and resumeJob work cleanly.
+        h.repo.upsert(failedJob.copy(mode = badMode.copy(prompt = "sharp architectural detail")))
+        h.orch.resumeJob(h.jobId)
+
+        val fixedJob = h.repo.getById(h.jobId)!!
+        assertEquals(2, h.horde.submitCount)
+        assertEquals(JobStatus.COMPLETED, fixedJob.status)
+        assertEquals(TileStatus.BLENDED, fixedJob.tiles[tileId.value]?.status)
+        assertEquals(null, fixedJob.tiles[tileId.value]?.lastError)
     }
 }

@@ -41,6 +41,7 @@ import net.hordeslop.frankentile.core.model.TileRect
 import net.hordeslop.frankentile.core.model.TileStatus
 import net.hordeslop.frankentile.core.model.UploadFormat
 import net.hordeslop.frankentile.core.model.UpscaleModeConfig
+import net.hordeslop.frankentile.core.model.toReadableMessage
 import net.hordeslop.frankentile.core.persistence.ArtifactCache
 import net.hordeslop.frankentile.core.persistence.JobRecord
 import net.hordeslop.frankentile.core.persistence.JobRepository
@@ -270,6 +271,7 @@ class DefaultJobOrchestrator(
         val existing = updatedTiles[tileId.value] ?: TileCheckpoint(tileId = tileId)
         updatedTiles[tileId.value] = existing.copy(
             status = TileStatus.QUEUED,
+            attempts = 0,
             hordeTaskId = null,
             lastError = null,
             override = override ?: existing.override,
@@ -317,7 +319,19 @@ class DefaultJobOrchestrator(
 
         val tileMap = LinkedHashMap(initial.tiles)
         for (rect in initial.plan.tiles) {
-            tileMap.getOrPut(rect.id.value) { TileCheckpoint(tileId = rect.id) }
+            val existing = tileMap[rect.id.value]
+            if (existing == null) {
+                tileMap[rect.id.value] = TileCheckpoint(tileId = rect.id)
+            } else if ((targetTileIds == null || rect.id in targetTileIds) &&
+                (existing.status == TileStatus.FAILED || existing.status == TileStatus.CANCELLED)
+            ) {
+                tileMap[rect.id.value] = existing.copy(
+                    status = TileStatus.QUEUED,
+                    attempts = 0,
+                    hordeTaskId = null,
+                    lastError = null,
+                )
+            }
         }
         var currentRecord = initial.copy(
             status = JobStatus.RUNNING,
@@ -424,7 +438,7 @@ class DefaultJobOrchestrator(
                 currentRecord = currentRecord.copy(
                     status = when {
                         anyFailed -> JobStatus.FAILED
-                        targetTileIds != null && !allDone -> JobStatus.IDLE
+                        targetTileIds != null -> JobStatus.IDLE
                         else -> JobStatus.PAUSED
                     },
                     updatedAtEpochMs = clock.nowEpochMillis(),
@@ -513,12 +527,12 @@ class DefaultJobOrchestrator(
                 val submitted = submitResult.getOrElse { throwable ->
                     val err = unwrapError(throwable)
                     if (isRetryable(err) && cp.attempts < maxAttempts) {
-                        cp = cp.copy(status = TileStatus.QUEUED, hordeTaskId = null, lastError = err.toString())
+                        cp = cp.copy(status = TileStatus.QUEUED, hordeTaskId = null, lastError = err.toReadableMessage())
                         onCheckpoint(cp, err)
                         delayFn(settings.minPollIntervalMs)
                         continue
                     } else {
-                        cp = cp.copy(status = TileStatus.FAILED, hordeTaskId = null, lastError = err.toString())
+                        cp = cp.copy(status = TileStatus.FAILED, hordeTaskId = null, lastError = err.toReadableMessage())
                         onCheckpoint(cp, err)
                         return err
                     }
@@ -545,11 +559,11 @@ class DefaultJobOrchestrator(
                     val bytes = fetchResultBytes(pollResult.imageUrlOrBase64).getOrElse { throwable ->
                         val err = unwrapError(throwable)
                         if (isRetryable(err) && cp.attempts < maxAttempts) {
-                            cp = cp.copy(status = TileStatus.QUEUED, hordeTaskId = null, lastError = err.toString())
+                            cp = cp.copy(status = TileStatus.QUEUED, hordeTaskId = null, lastError = err.toReadableMessage())
                             onCheckpoint(cp, err)
                             continue
                         }
-                        cp = cp.copy(status = TileStatus.FAILED, hordeTaskId = null, lastError = err.toString())
+                        cp = cp.copy(status = TileStatus.FAILED, hordeTaskId = null, lastError = err.toReadableMessage())
                         onCheckpoint(cp, err)
                         return err
                     }
@@ -567,12 +581,12 @@ class DefaultJobOrchestrator(
                 }
                 is PollOutcome.Failure -> {
                     if (isRetryable(pollResult.error) && cp.attempts < maxAttempts) {
-                        cp = cp.copy(status = TileStatus.QUEUED, hordeTaskId = null, lastError = pollResult.error.toString())
+                        cp = cp.copy(status = TileStatus.QUEUED, hordeTaskId = null, lastError = pollResult.error.toReadableMessage())
                         onCheckpoint(cp, pollResult.error)
                         delayFn(settings.minPollIntervalMs)
                         continue
                     }
-                    cp = cp.copy(status = TileStatus.FAILED, hordeTaskId = null, lastError = pollResult.error.toString())
+                    cp = cp.copy(status = TileStatus.FAILED, hordeTaskId = null, lastError = pollResult.error.toReadableMessage())
                     onCheckpoint(cp, pollResult.error)
                     return pollResult.error
                 }
@@ -676,7 +690,18 @@ class DefaultJobOrchestrator(
         is FrankenTileError.RateLimited,
         is FrankenTileError.WorkerFaulted,
         -> true
-        else -> false
+        is FrankenTileError.BadRequest,
+        FrankenTileError.InvalidApiKey,
+        FrankenTileError.InsufficientKudos,
+        is FrankenTileError.NoActiveWorkers,
+        is FrankenTileError.InvalidDimensions,
+        is FrankenTileError.InvalidEndpointUrl,
+        FrankenTileError.TaskExpired,
+        FrankenTileError.DecodeFailed,
+        FrankenTileError.StorageFull,
+        FrankenTileError.CorsOrBlockedHint,
+        FrankenTileError.Cancelled,
+        -> false
     }
 
     private fun unwrapError(throwable: Throwable): FrankenTileError =
