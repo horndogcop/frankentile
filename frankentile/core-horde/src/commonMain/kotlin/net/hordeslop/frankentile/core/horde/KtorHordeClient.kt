@@ -19,6 +19,8 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -51,6 +53,7 @@ import net.hordeslop.frankentile.core.model.UserQuota
 class KtorHordeClient(
     private val httpClient: HttpClient,
     private val baseUrlProvider: () -> String = { AppSettings.DEFAULT_HORDE_BASE_URL },
+    private val modelReferenceBaseUrlProvider: () -> String = { AppSettings.DEFAULT_MODEL_REFERENCE_URL },
     private val clientAgent: String = DEFAULT_CLIENT_AGENT,
     private val pacer: RateLimitPacer,
     private val endpointValidator: HordeEndpointValidator = DefaultHordeEndpointValidator(),
@@ -58,15 +61,23 @@ class KtorHordeClient(
     private val minIntervalMsProvider: () -> Long = { 2_000L },
     private val maxIntervalMsProvider: () -> Long = { 15_000L },
     private val modelCacheTtlMs: Long = 60_000L,
+    private val modelReferenceCacheTtlMs: Long = 300_000L,
     private val json: Json = DEFAULT_HORDE_JSON,
     private val log: (String) -> Unit = {},
 ) : HordeClient {
+
+    private data class ModelReferenceSnapshot(
+        val records: Map<String, ModelReferenceRecordDto> = emptyMap(),
+        val baselineNativeResolutions: Map<String, Int> = emptyMap(),
+    )
 
     override val rateLimitState: StateFlow<RateLimitState> = pacer.state
 
     private val modelCacheMutex = Mutex()
     private var cachedModels: List<HordeModelInfo>? = null
     private var cachedModelsAtMs: Long = Long.MIN_VALUE
+    private var cachedReference: ModelReferenceSnapshot? = null
+    private var cachedReferenceAtMs: Long = Long.MIN_VALUE
 
     override suspend fun findUser(
         apiKey: String,
@@ -104,6 +115,7 @@ class KtorHordeClient(
             if (!forceRefresh && cached != null && (now - cachedModelsAtMs) < modelCacheTtlMs) {
                 return@withLock Result.success(cached)
             }
+            val referenceSnapshot = fetchModelReferenceSnapshot(forceRefresh = forceRefresh)
             runApiCall(pace = true) { baseUrl ->
                 val response = httpClient.get("$baseUrl/status/models") {
                     applyHordeHeaders(apiKey = null)
@@ -111,12 +123,31 @@ class KtorHordeClient(
                 }
                 val dtos: List<ModelStatusDto> = decodeSuccessOrThrow(response, contextModel = null)
                 val sorted = dtos
-                    .map {
+                    .map { status ->
+                        val ref = referenceSnapshot.records[status.name]
+                        val baseline = ref?.baseline
+                        val inpaintingOnly = HordeModelCompatibility.isInpaintingOnly(
+                            modelName = status.name,
+                            inpaintingFlag = ref?.inpainting,
+                        )
+                        val supportsImg2Img = HordeModelCompatibility.isImg2ImgSupported(
+                            modelName = status.name,
+                            baseline = baseline,
+                            inpaintingFlag = ref?.inpainting,
+                        )
+                        val nativeRes = baseline?.let { referenceSnapshot.baselineNativeResolutions[it] }
                         HordeModelInfo(
-                            name = it.name,
-                            workerCount = it.count,
-                            queued = it.queued,
-                            etaSeconds = it.eta,
+                            name = status.name,
+                            workerCount = status.count,
+                            queued = status.queued,
+                            etaSeconds = status.eta,
+                            baseline = baseline,
+                            style = ref?.style,
+                            nsfw = ref?.nsfw == true,
+                            inpaintingOnly = inpaintingOnly,
+                            supportsImg2Img = supportsImg2Img,
+                            nativeResolution = nativeRes,
+                            requirements = HordeModelCompatibility.parseRequirements(ref?.requirements),
                         )
                     }
                     .sortedWith(compareByDescending<HordeModelInfo> { it.workerCount }.thenBy { it.name })
@@ -125,6 +156,86 @@ class KtorHordeClient(
                 sorted
             }
         }
+
+    private suspend fun fetchModelReferenceSnapshot(forceRefresh: Boolean): ModelReferenceSnapshot {
+        val now = nowEpochMillis()
+        val cached = cachedReference
+        if (!forceRefresh && cached != null && (now - cachedReferenceAtMs) < modelReferenceCacheTtlMs) {
+            return cached
+        }
+        val validatedRefBase = endpointValidator.validate(modelReferenceBaseUrlProvider()).getOrNull()
+            ?: return cached ?: ModelReferenceSnapshot()
+
+        val fetched = coroutineScope {
+            val canonicalDeferred = async {
+                fetchOptionalJson<Map<String, ModelReferenceRecordDto>>(
+                    url = "$validatedRefBase/model_references/v2/image_generation",
+                    apiKeyHeader = null,
+                )
+            }
+            val pendingDeferred = async {
+                fetchOptionalJson<Map<String, ModelReferenceRecordDto>>(
+                    url = "$validatedRefBase/model_references/v2/image_generation/pending",
+                    apiKeyHeader = AppSettings.ANONYMOUS_API_KEY,
+                )
+            }
+            val baselinesDeferred = async {
+                fetchOptionalJson<ImageBaselinesResponseDto>(
+                    url = "$validatedRefBase/model_references/v2/image_generation/baselines/",
+                    apiKeyHeader = null,
+                )
+            }
+
+            val canonical = canonicalDeferred.await().orEmpty()
+            val pending = pendingDeferred.await().orEmpty()
+            val baselines = baselinesDeferred.await()?.items.orEmpty()
+
+            if (canonical.isEmpty() && pending.isEmpty() && baselines.isEmpty()) {
+                return@coroutineScope null
+            }
+            val mergedRecords = LinkedHashMap<String, ModelReferenceRecordDto>(canonical.size + pending.size).apply {
+                putAll(canonical)
+                // Pending (beta) models override/supplement canonical records cleanly, matching AI Horde server semantics.
+                putAll(pending)
+            }
+            val nativeResMap = baselines.mapNotNull { rec ->
+                rec.nativeResolution?.let { rec.name to it }
+            }.toMap()
+            ModelReferenceSnapshot(
+                records = mergedRecords,
+                baselineNativeResolutions = nativeResMap,
+            )
+        }
+
+        return if (fetched != null) {
+            cachedReference = fetched
+            cachedReferenceAtMs = nowEpochMillis()
+            fetched
+        } else {
+            cached ?: ModelReferenceSnapshot()
+        }
+    }
+
+    private suspend inline fun <reified T> fetchOptionalJson(
+        url: String,
+        apiKeyHeader: String?,
+    ): T? = try {
+        val response = httpClient.get(url) {
+            header(HttpHeaders.Accept, ContentType.Application.Json.toString())
+            if (!apiKeyHeader.isNullOrBlank()) {
+                header("apikey", apiKeyHeader)
+            }
+        }
+        if (!response.status.isSuccess()) {
+            null
+        } else {
+            json.decodeFromString<T>(response.bodyAsText())
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Throwable) {
+        null
+    }
 
     override suspend fun estimateI2iCost(
         apiKey: String,

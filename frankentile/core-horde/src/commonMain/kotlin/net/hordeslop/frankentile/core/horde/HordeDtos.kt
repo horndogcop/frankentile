@@ -4,8 +4,9 @@ package net.hordeslop.frankentile.core.horde
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 
-/** Internal wire DTOs matching AI Horde v2 swagger.json & Haidra-Org/ai-horde source. */
+/** Internal wire DTOs matching AI Horde v2 swagger.json & models.aihorde.net v2 schemas. */
 
 @Serializable
 internal data class ActiveGenerationsDto(
@@ -30,6 +31,27 @@ internal data class ModelStatusDto(
     val count: Int = 0,
     val queued: Float = 0f,
     val eta: Int = 0,
+)
+
+@Serializable
+internal data class ModelReferenceRecordDto(
+    val name: String = "",
+    val baseline: String? = null,
+    val inpainting: Boolean? = null,
+    val style: String? = null,
+    val nsfw: Boolean = false,
+    val requirements: JsonObject? = null,
+)
+
+@Serializable
+internal data class ImageBaselineRecordDto(
+    val name: String,
+    @SerialName("native_resolution") val nativeResolution: Int? = null,
+)
+
+@Serializable
+internal data class ImageBaselinesResponseDto(
+    val items: List<ImageBaselineRecordDto> = emptyList(),
 )
 
 @Serializable

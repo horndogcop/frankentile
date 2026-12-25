@@ -270,11 +270,30 @@ data class RateLimitState(
 )
 
 @Serializable
+data class HordeModelRequirements(
+    val minSteps: Int? = null,
+    val maxSteps: Int? = null,
+    val cfgScale: Float? = null,
+    val minCfgScale: Float? = null,
+    val maxCfgScale: Float? = null,
+    val clipSkip: Int? = null,
+    val samplers: List<String> = emptyList(),
+    val schedulers: List<String> = emptyList(),
+)
+
+@Serializable
 data class HordeModelInfo(
     val name: String,
     val workerCount: Int,
     val queued: Float = 0f,
     val etaSeconds: Int = 0,
+    val baseline: String? = null,
+    val style: String? = null,
+    val nsfw: Boolean = false,
+    val inpaintingOnly: Boolean = false,
+    val supportsImg2Img: Boolean = true,
+    val nativeResolution: Int? = null,
+    val requirements: HordeModelRequirements? = null,
 )
 
 @Serializable
@@ -325,6 +344,7 @@ data class AppSettings(
 
     companion object {
         const val DEFAULT_HORDE_BASE_URL = "https://aihorde.net/api/v2"
+        const val DEFAULT_MODEL_REFERENCE_URL = "https://models.aihorde.net"
         const val ANONYMOUS_API_KEY = "0000000000"
         const val MAX_I2I_INPUT_DIMENSION = 2048
         const val MAX_I2I_OUTPUT_DIMENSION = 4096

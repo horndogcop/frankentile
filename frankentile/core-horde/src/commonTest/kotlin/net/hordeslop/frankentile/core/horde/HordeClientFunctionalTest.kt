@@ -420,4 +420,109 @@ class HordeClientFunctionalTest {
         assertEquals("a sunlit forest", client.getInterrogationStatus(id).getOrThrow().caption)
         assertNull(client.getInterrogationStatus(id).getOrThrow().caption)
     }
+
+    @Test
+    fun fetchImageModelsMergesModelReferenceRestrictionsAndFiltersNonImg2ImgModels() = runTest {
+        val engine = MockEngine { request ->
+            when {
+                request.url.encodedPath == "/api/v2/status/models" -> respond(
+                    content = """
+                        [
+                          {"name":"Juggernaut XL","count":8,"queued":0.0,"eta":0},
+                          {"name":"DreamShaper XL","count":4,"queued":0.0,"eta":0},
+                          {"name":"Flux.1-Schnell fp8 (Compact)","count":3,"queued":0.0,"eta":0},
+                          {"name":"Deliberate Inpainting","count":5,"queued":0.0,"eta":0},
+                          {"name":"Qwen-Image_fp8","count":2,"queued":0.0,"eta":0},
+                          {"name":"Z-Image-Turbo","count":3,"queued":0.0,"eta":0},
+                          {"name":"Anima-Turbo-v1.1","count":2,"queued":0.0,"eta":0},
+                          {"name":"Unknown Inpainting","count":1,"queued":0.0,"eta":0}
+                        ]
+                    """.trimIndent(),
+                    status = HttpStatusCode.OK,
+                    headers = jsonHeaders(),
+                )
+                request.url.encodedPath == "/model_references/v2/image_generation" -> respond(
+                    content = """
+                        {
+                          "Juggernaut XL": {"name":"Juggernaut XL","baseline":"stable_diffusion_xl","nsfw":false},
+                          "DreamShaper XL": {
+                            "name":"DreamShaper XL",
+                            "baseline":"stable_diffusion_xl",
+                            "nsfw":false,
+                            "requirements":{"min_steps":3,"max_steps":6,"cfg_scale":2,"samplers":["k_dpmpp_sde"],"schedulers":["karras"]}
+                          },
+                          "Flux.1-Schnell fp8 (Compact)": {
+                            "name":"Flux.1-Schnell fp8 (Compact)",
+                            "baseline":"flux_1",
+                            "nsfw":false,
+                            "requirements":{"min_steps":3,"max_steps":8,"min_cfg_scale":1,"max_cfg_scale":4,"clip_skip":1,"samplers":["k_euler"]}
+                          },
+                          "Deliberate Inpainting": {"name":"Deliberate Inpainting","baseline":"stable_diffusion_1","inpainting":true,"nsfw":false},
+                          "Qwen-Image_fp8": {"name":"Qwen-Image_fp8","baseline":"qwen_image","nsfw":false,"requirements":{"min_steps":20,"max_steps":40}},
+                          "Z-Image-Turbo": {"name":"Z-Image-Turbo","baseline":"z_image_turbo","nsfw":false}
+                        }
+                    """.trimIndent(),
+                    status = HttpStatusCode.OK,
+                    headers = jsonHeaders(),
+                )
+                request.url.encodedPath == "/model_references/v2/image_generation/pending" -> respond(
+                    content = """
+                        {
+                          "Anima-Turbo-v1.1": {"name":"Anima-Turbo-v1.1","baseline":"anima","nsfw":false,"requirements":{"min_steps":8,"max_steps":12}}
+                        }
+                    """.trimIndent(),
+                    status = HttpStatusCode.OK,
+                    headers = jsonHeaders(),
+                )
+                request.url.encodedPath == "/model_references/v2/image_generation/baselines/" -> respond(
+                    content = """
+                        {
+                          "items": [
+                            {"name":"stable_diffusion_xl","native_resolution":1024},
+                            {"name":"flux_1","native_resolution":1024},
+                            {"name":"stable_diffusion_1","native_resolution":512}
+                          ]
+                        }
+                    """.trimIndent(),
+                    status = HttpStatusCode.OK,
+                    headers = jsonHeaders(),
+                )
+                else -> respond("""{"message":"unexpected"}""", HttpStatusCode.NotFound, jsonHeaders())
+            }
+        }
+
+        val client = createClient(engine)
+        val allModels = client.fetchImageModels().getOrThrow()
+        assertEquals(8, allModels.size)
+
+        val i2iOnly = HordeModelCompatibility.filterImg2ImgSupported(allModels)
+        assertEquals(
+            listOf("Juggernaut XL", "DreamShaper XL", "Flux.1-Schnell fp8 (Compact)"),
+            i2iOnly.map { it.name },
+        )
+
+        val dreamshaper = i2iOnly.first { it.name == "DreamShaper XL" }
+        assertEquals("stable_diffusion_xl", dreamshaper.baseline)
+        assertEquals(1024, dreamshaper.nativeResolution)
+        assertEquals(3, dreamshaper.requirements?.minSteps)
+        assertEquals(6, dreamshaper.requirements?.maxSteps)
+        assertEquals(2f, dreamshaper.requirements?.cfgScale)
+        assertEquals(listOf("k_dpmpp_sde"), dreamshaper.requirements?.samplers)
+
+        val mode = UpscaleModeConfig.Img2Img(model = "DreamShaper XL", steps = 20, cfgScale = 7.0f)
+        val issues = HordeModelCompatibility.checkCompatibilityIssues(mode, dreamshaper)
+        assertEquals(2, issues.size)
+        val clamped = HordeModelCompatibility.clampToModelRequirements(mode, dreamshaper)
+        assertEquals(6, clamped.steps)
+        assertEquals(2.0f, clamped.cfgScale)
+        assertTrue(HordeModelCompatibility.checkCompatibilityIssues(clamped, dreamshaper).isEmpty())
+
+        val deliberateInpaint = allModels.first { it.name == "Deliberate Inpainting" }
+        assertTrue(deliberateInpaint.inpaintingOnly)
+        assertEquals(false, deliberateInpaint.supportsImg2Img)
+
+        val unknownInpaint = allModels.first { it.name == "Unknown Inpainting" }
+        assertTrue(unknownInpaint.inpaintingOnly)
+        assertEquals(false, unknownInpaint.supportsImg2Img)
+    }
 }
