@@ -315,7 +315,7 @@ class DefaultJobOrchestrator(
 
         val tileMap = LinkedHashMap(initial.tiles)
         for (rect in initial.plan.tiles) {
-            tileMap.putIfAbsent(rect.id.value, TileCheckpoint(tileId = rect.id))
+            tileMap.getOrPut(rect.id.value) { TileCheckpoint(tileId = rect.id) }
         }
         var currentRecord = initial.copy(
             status = JobStatus.RUNNING,
