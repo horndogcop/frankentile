@@ -4,13 +4,13 @@ Thank you for contributing to **FrankenTile** (`net.hordeslop.frankentile`).
 
 ## Dual Licensing
 
-Every source file must carry the SPDX header at the top of the file:
+Every source file under `frankentile/` must carry the SPDX header at the top of the file:
 
 ```kotlin
 // SPDX-License-Identifier: Apache-2.0 OR Unlicense
 ```
 
-By contributing, you agree that your contributions are dual-licensed under your choice of **Apache-2.0** (`LICENSE-APACHE`) or **The Unlicense** (`LICENSE-UNLICENSE`).
+By contributing, you agree that your contributions are dual-licensed under your choice of **Apache-2.0** (`../LICENSE-APACHE`) or **The Unlicense** (`../LICENSE-UNLICENSE`).
 
 ## Commit Message Policy (Mandatory)
 
@@ -19,8 +19,9 @@ By contributing, you agree that your contributions are dual-licensed under your 
 
 ## Development Workflow
 
+- See [`DEVELOPMENT.md`](DEVELOPMENT.md) for architecture, toolchain, and Gradle commands (run inside `frankentile/`).
 - Work **sequentially and atomically** — one discrete feature or fix per commit/PR.
 - Prioritize code reuse, deduplication, maintainability, reliability, accessibility, ergonomics, and platform best practices.
 - Write **functional workflow tests** alongside pure logic assertions once real code is implemented. Do **not** add placeholder tests for unimplemented stubs.
 - iOS (`:composeApp` + `iosApp/`) is **best-effort only**, verified via `macos-latest` CI compilation.
-- Keep `docs/NOTES.md` updated when protocol assumptions or CI status change.
+- Keep [`NOTES.md`](NOTES.md) updated when protocol assumptions or CI status change.
