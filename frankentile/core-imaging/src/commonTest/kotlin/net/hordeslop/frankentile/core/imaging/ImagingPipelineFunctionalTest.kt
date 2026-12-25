@@ -1,0 +1,266 @@
+// SPDX-License-Identifier: Apache-2.0 OR Unlicense
+
+package net.hordeslop.frankentile.core.imaging
+
+import kotlinx.coroutines.test.runTest
+import net.hordeslop.frankentile.core.model.AlchemistUpscaler
+import net.hordeslop.frankentile.core.model.ColorMatchMode
+import net.hordeslop.frankentile.core.model.EdgePaddingMode
+import net.hordeslop.frankentile.core.model.FeatherCurve
+import net.hordeslop.frankentile.core.model.TileConfig
+import net.hordeslop.frankentile.core.model.UpscaleModeConfig
+import net.hordeslop.frankentile.core.platform.RawPixelImage
+import net.hordeslop.frankentile.core.testing.PixelAssertions
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+
+class ImagingPipelineFunctionalTest {
+    private val planner = DefaultTilePlanner()
+    private val stripper = DefaultTransparentPixelStripper()
+    private val padder = DefaultEdgePadder()
+    private val resizer = DefaultImageResizer()
+    private val featherMask = DefaultFeatherMask()
+    private val heatmap = DefaultSeamHeatmapRenderer()
+    private val sampleGenerator = DefaultSyntheticSampleGenerator()
+
+    @Test
+    fun fullAlchemistPipeline_sliceStripPadUpscaleBlendStitch_preservesContentAndTransparency() = runTest {
+        val sample = sampleGenerator.generate(width = 128, height = 112)
+        val stripped = stripper.stripHiddenRgb(sample)
+
+        // Confirm hidden magenta RGB inside the transparent center is zeroed before upload.
+        val centerPixel = PixelAssertions.pixelAt(stripped, x = 64, y = 56)
+        assertEquals(0, centerPixel[3], "Center pixel should be fully transparent")
+        assertEquals(0, centerPixel[0], "Transparent pixel R channel must be stripped")
+        assertEquals(0, centerPixel[1], "Transparent pixel G channel must be stripped")
+        assertEquals(0, centerPixel[2], "Transparent pixel B channel must be stripped")
+
+        val mode = UpscaleModeConfig.Alchemist(upscaler = AlchemistUpscaler.REAL_ESRGAN_X2_PLUS)
+        val config = TileConfig(
+            tileSize = 64,
+            overlap = 16,
+            scaleFactor = 2,
+            edgePaddingMode = EdgePaddingMode.MIRROR_REFLECT,
+            featherCurve = FeatherCurve.COSINE,
+            featherWidthPx = 16,
+            colorMatchMode = ColorMatchMode.LINEAR_GAIN_OFFSET,
+        )
+        val plan = planner.plan(stripped.width, stripped.height, config, mode)
+        assertEquals(256, plan.outputWidth)
+        assertEquals(224, plan.outputHeight)
+        assertTrue(plan.totalTiles >= 4)
+
+        // Use a small non-aligned row band (37px) to force multi-band streaming across tile seams.
+        val stitcher = DefaultStreamingStitcher(bandHeightPx = 37)
+        val stitched = stitcher.stitch(
+            plan = plan,
+            sourceReference = stripped,
+            tileProvider = { tile ->
+                val padded = padder.extractAndPad(stripped, tile, config.edgePaddingMode)
+                resizer.resize(padded, padded.width * 2, padded.height * 2)
+            },
+        )
+
+        assertEquals(256, stitched.width)
+        assertEquals(224, stitched.height)
+        assertTrue(stitched.hasAlpha)
+
+        val directUpscale = resizer.resize(stripped, 256, 224)
+        val meanDelta = PixelAssertions.meanAbsoluteDelta(stitched, directUpscale)
+        assertTrue(
+            meanDelta < 4.0,
+            "Expected stitched pipeline output to closely match direct 2x resize, got meanDelta=$meanDelta",
+        )
+
+        val stitchedCenter = PixelAssertions.pixelAt(stitched, x = 128, y = 112)
+        assertEquals(0, stitchedCenter[3])
+        assertEquals(0, stitchedCenter[0])
+    }
+
+    @Test
+    fun i2iPipeline_enforcesModeLimitsAndCorrectsDriftedTilesAgainstSource() = runTest {
+        val i2i4x = UpscaleModeConfig.Img2Img(inlineUpscaleFactor = 4)
+        assertFailsWith<IllegalArgumentException> {
+            planner.plan(
+                sourceWidth = 2048,
+                sourceHeight = 2048,
+                config = TileConfig(tileSize = 2048, overlap = 0, scaleFactor = 4),
+                mode = i2i4x,
+            )
+        }
+        val accepted4x = planner.plan(
+            sourceWidth = 1024,
+            sourceHeight = 1024,
+            config = TileConfig(tileSize = 1024, overlap = 0, scaleFactor = 4),
+            mode = i2i4x,
+        )
+        assertEquals(4096, accepted4x.outputWidth)
+
+        // Build a uniform flat source and simulate brightness drift per tile.
+        val source = RawPixelImage(
+            width = 100,
+            height = 100,
+            rgba = ByteArray(100 * 100 * 4) { idx ->
+                when (idx % 4) {
+                    0 -> 120.toByte()
+                    1 -> 130.toByte()
+                    2 -> 140.toByte()
+                    else -> 255.toByte()
+                }
+            },
+            hasAlpha = false,
+        )
+        val config = TileConfig(
+            tileSize = 64,
+            overlap = 16,
+            scaleFactor = 1,
+            colorMatchMode = ColorMatchMode.LINEAR_GAIN_OFFSET,
+            colorMatchClamp = 0.35f,
+        )
+        val plan = planner.plan(source.width, source.height, config, UpscaleModeConfig.Img2Img(inlineUpscaleFactor = 1))
+
+        val driftedProvider: suspend (net.hordeslop.frankentile.core.model.TileRect) -> RawPixelImage = { tile ->
+            val extracted = padder.extractAndPad(source, tile, config.edgePaddingMode)
+            val drift = (tile.col * 24) + (tile.row * 16)
+            val shifted = extracted.rgba.copyOf()
+            var i = 0
+            while (i < shifted.size) {
+                for (c in 0 until 3) {
+                    shifted[i + c] = ((shifted[i + c].toInt() and 0xFF) + drift).coerceIn(0, 255).toByte()
+                }
+                i += 4
+            }
+            extracted.copy(rgba = shifted)
+        }
+
+        val unmatched = DefaultStreamingStitcher(bandHeightPx = 32).stitch(
+            plan = plan.copy(config = config.copy(colorMatchMode = ColorMatchMode.NONE)),
+            tileProvider = driftedProvider,
+            sourceReference = null,
+        )
+        val matched = DefaultStreamingStitcher(bandHeightPx = 32).stitch(
+            plan = plan,
+            tileProvider = driftedProvider,
+            sourceReference = source,
+        )
+
+        val unmatchedError = PixelAssertions.meanAbsoluteDelta(unmatched, source)
+        val matchedError = PixelAssertions.meanAbsoluteDelta(matched, source)
+        assertTrue(
+            matchedError < unmatchedError,
+            "Source-anchored color matching should reduce drift error ($matchedError vs $unmatchedError)",
+        )
+        assertTrue(matchedError < 5.0, "Matched flat image should stay close to source, got $matchedError")
+    }
+
+    @Test
+    fun edgePadding_mirrorClampAndZeroTransparent_handleOutOfBoundsCorrectly() {
+        val width = 70
+        val height = 50
+        val rgba = ByteArray(width * height * 4)
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                val o = (y * width + x) * 4
+                rgba[o] = (x * 3).coerceAtMost(255).toByte()
+                rgba[o + 1] = (y * 4).coerceAtMost(255).toByte()
+                rgba[o + 2] = 100.toByte()
+                rgba[o + 3] = 255.toByte()
+            }
+        }
+        val source = RawPixelImage(width, height, rgba, hasAlpha = false)
+        val plan = planner.plan(
+            width,
+            height,
+            TileConfig(tileSize = 128, overlap = 0, scaleFactor = 1),
+            UpscaleModeConfig.Img2Img(inlineUpscaleFactor = 1),
+        )
+        val tile = plan.tiles.single()
+        assertEquals(128, tile.paddedWidth)
+        assertEquals(64, tile.paddedHeight)
+
+        val mirrored = padder.extractAndPad(source, tile, EdgePaddingMode.MIRROR_REFLECT)
+        assertEquals(PixelAssertions.pixelAt(source, 69, 10).toList(), PixelAssertions.pixelAt(mirrored, 70, 10).toList())
+        assertEquals(PixelAssertions.pixelAt(source, 68, 10).toList(), PixelAssertions.pixelAt(mirrored, 71, 10).toList())
+
+        val clamped = padder.extractAndPad(source, tile, EdgePaddingMode.CLAMP_EDGE)
+        assertEquals(PixelAssertions.pixelAt(source, 69, 10).toList(), PixelAssertions.pixelAt(clamped, 75, 10).toList())
+
+        val zeroed = padder.extractAndPad(source, tile, EdgePaddingMode.ZERO_TRANSPARENT)
+        assertEquals(listOf(0, 0, 0, 0), PixelAssertions.pixelAt(zeroed, 75, 10).toList())
+        assertTrue(zeroed.hasAlpha)
+    }
+
+    @Test
+    fun seamHeatmap_marksInteriorTwoTileAndFourTileOverlaps() {
+        val plan = planner.plan(
+            sourceWidth = 100,
+            sourceHeight = 100,
+            config = TileConfig(tileSize = 64, overlap = 16, scaleFactor = 1),
+            mode = UpscaleModeConfig.Img2Img(inlineUpscaleFactor = 1),
+        )
+        val map = heatmap.render(plan)
+        val interior = PixelAssertions.pixelAt(map, 10, 10)
+        val edgeOverlap = PixelAssertions.pixelAt(map, 50, 10)
+        val cornerOverlap = PixelAssertions.pixelAt(map, 50, 50)
+
+        assertEquals(listOf(0x22, 0xC5, 0x5E, 0x90), interior.toList())
+        assertEquals(listOf(0xF5, 0x9E, 0x0B, 0xC0), edgeOverlap.toList())
+        assertEquals(listOf(0xEF, 0x44, 0x44, 0xE0), cornerOverlap.toList())
+    }
+
+    @Test
+    fun featherMask_andAlchemistCeiling_behaveAsSpecified() {
+        for (curve in FeatherCurve.entries) {
+            val exterior = featherMask.weightAt(
+                x = 0,
+                y = 0,
+                tileWidth = 64,
+                tileHeight = 64,
+                overlapPx = 16,
+                curve = curve,
+                hasLeftNeighbor = false,
+                hasTopNeighbor = false,
+                hasRightNeighbor = true,
+                hasBottomNeighbor = true,
+            )
+            assertEquals(1f, exterior)
+
+            val edge = featherMask.weightAt(
+                x = 0,
+                y = 32,
+                tileWidth = 64,
+                tileHeight = 64,
+                overlapPx = 16,
+                curve = curve,
+                hasLeftNeighbor = true,
+                hasTopNeighbor = false,
+                hasRightNeighbor = false,
+                hasBottomNeighbor = false,
+            )
+            val mid = featherMask.weightAt(
+                x = 8,
+                y = 32,
+                tileWidth = 64,
+                tileHeight = 64,
+                overlapPx = 16,
+                curve = curve,
+                hasLeftNeighbor = true,
+                hasTopNeighbor = false,
+                hasRightNeighbor = false,
+                hasBottomNeighbor = false,
+            )
+            assertTrue(edge > 0f && edge < mid && mid < 1f)
+        }
+
+        assertFailsWith<IllegalArgumentException> {
+            planner.plan(
+                sourceWidth = 3136,
+                sourceHeight = 3136,
+                config = TileConfig(tileSize = 3136, overlap = 0, scaleFactor = 4),
+                mode = UpscaleModeConfig.Alchemist(),
+            )
+        }
+    }
+}

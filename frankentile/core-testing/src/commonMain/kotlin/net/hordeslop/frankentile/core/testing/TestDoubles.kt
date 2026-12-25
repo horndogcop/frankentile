@@ -99,3 +99,42 @@ object SyntheticPixelFixtures {
         return RawPixelImage(width = width, height = height, rgba = bytes, hasAlpha = a < 255)
     }
 }
+
+object PixelAssertions {
+    fun pixelAt(image: RawPixelImage, x: Int, y: Int): IntArray {
+        val o = (y * image.width + x) * 4
+        return intArrayOf(
+            image.rgba[o].toInt() and 0xFF,
+            image.rgba[o + 1].toInt() and 0xFF,
+            image.rgba[o + 2].toInt() and 0xFF,
+            image.rgba[o + 3].toInt() and 0xFF,
+        )
+    }
+
+    fun meanAbsoluteDelta(a: RawPixelImage, b: RawPixelImage): Double {
+        require(a.width == b.width && a.height == b.height) {
+            "Image dimensions differ: ${a.width}x${a.height} vs ${b.width}x${b.height}"
+        }
+        var sum = 0L
+        for (i in a.rgba.indices) {
+            val av = a.rgba[i].toInt() and 0xFF
+            val bv = b.rgba[i].toInt() and 0xFF
+            sum += kotlin.math.abs(av - bv)
+        }
+        return sum.toDouble() / a.rgba.size.toDouble()
+    }
+
+    fun maxRgbDeltaAcrossColumnBoundary(image: RawPixelImage, boundaryX: Int): Int {
+        var maxDelta = 0
+        for (y in 0 until image.height) {
+            val left = pixelAt(image, boundaryX - 1, y)
+            val right = pixelAt(image, boundaryX, y)
+            for (c in 0 until 3) {
+                val delta = kotlin.math.abs(left[c] - right[c])
+                if (delta > maxDelta) maxDelta = delta
+            }
+        }
+        return maxDelta
+    }
+}
+
