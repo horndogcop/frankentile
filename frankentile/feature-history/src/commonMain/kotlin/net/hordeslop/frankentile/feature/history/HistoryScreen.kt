@@ -104,7 +104,7 @@ private fun AccountActiveRequestsCard(
     FtSurfaceCard {
         FtSectionHeader(
             title = "Account Active Requests",
-            subtitle = "Queried via find_user (X-Fields: kudos,concurrency,active_generations). Directly owned tasks only.",
+            subtitle = "Queried via find_user (X-Fields: username,kudos,concurrency,active_generations). Directly owned tasks only.",
         )
 
         if (isRefreshing) {
@@ -112,6 +112,7 @@ private fun AccountActiveRequestsCard(
         }
 
         if (quota != null) {
+            FtKeyValueRow("User Name", quota.username?.takeIf { it.isNotBlank() } ?: "Anonymous#0")
             FtKeyValueRow("Kudos", formatDecimal(quota.kudos, 1))
             FtKeyValueRow("Concurrency", quota.concurrency.toString())
             FtKeyValueRow("Active Image Tasks", quota.activeGenerations.image.size.toString())

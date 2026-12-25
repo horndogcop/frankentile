@@ -4,11 +4,6 @@ package net.hordeslop.frankentile.ui.shell
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -54,6 +49,7 @@ import net.hordeslop.frankentile.feature.settings.SettingsScreen
 import net.hordeslop.frankentile.feature.settings.SettingsUiState
 import net.hordeslop.frankentile.ui.design.FrankenTileTheme
 import net.hordeslop.frankentile.ui.design.formatBytes
+import net.hordeslop.frankentile.ui.design.formatDecimal
 import net.hordeslop.frankentile.ui.design.formatFrankenTileError
 
 enum class FrankenTileDestination(val label: String) {
@@ -104,20 +100,69 @@ fun FrankenTileApp(
     var settingsQuota by remember { mutableStateOf<UserQuota?>(null) }
     var cacheBytes by remember { mutableLongStateOf(0L) }
     var settingsVerifying by remember { mutableStateOf(false) }
+    var apiKeyStatus by remember { mutableStateOf<String?>(null) }
+    var apiKeyError by remember { mutableStateOf<String?>(null) }
+    var showApiKeyDialog by remember { mutableStateOf(false) }
     var settingsStatus by remember { mutableStateOf<String?>(null) }
     var settingsError by remember { mutableStateOf<String?>(null) }
+
+    fun readableError(t: Throwable): String {
+        val hordeErr = (t as? HordeCallException)?.error
+        return if (hordeErr != null) formatFrankenTileError(hordeErr) else (t.message ?: "Unexpected error.")
+    }
+
+    suspend fun validateAndSaveApiKey(rawKey: String, saveIfValid: Boolean = true) {
+        if (settingsVerifying) return
+        settingsVerifying = true
+        settingsError = null
+        settingsStatus = null
+        apiKeyError = null
+        apiKeyStatus = null
+        val trimmed = rawKey.trim()
+        val lookupKey = trimmed.ifEmpty { AppSettings.ANONYMOUS_API_KEY }
+        container.hordeClient.findUser(apiKey = lookupKey)
+            .onSuccess { quota ->
+                settingsQuota = quota
+                historyQuota = quota
+                if (saveIfValid) {
+                    if (trimmed.isEmpty()) {
+                        container.secureKeyStore.clearApiKey()
+                        storedApiKey = ""
+                        hasStoredApiKey = false
+                    } else {
+                        container.secureKeyStore.writeApiKey(trimmed)
+                        storedApiKey = trimmed
+                        hasStoredApiKey = true
+                    }
+                }
+                val name = quota.username?.takeIf { it.isNotBlank() } ?: "Anonymous#0"
+                val summary = "Validated $name (${formatDecimal(quota.kudos, 1)} kudos)."
+                apiKeyStatus = summary
+                settingsStatus = summary
+            }
+            .onFailure { err ->
+                settingsQuota = null
+                val msg = readableError(err)
+                apiKeyError = msg
+                settingsError = msg
+            }
+        settingsVerifying = false
+    }
 
     // Keep synchronous settings cache in sync for KtorHordeClient providers.
     LaunchedEffect(settings) {
         container.cacheSettingsSnapshot(settings)
     }
 
-    // Load initial key presence, cache size, and most recent job when opened.
+    // Load initial key presence, validate stored key if present, and measure cache size.
     LaunchedEffect(container) {
         val loadedKey = container.secureKeyStore.readApiKey().orEmpty()
         storedApiKey = loadedKey
         hasStoredApiKey = loadedKey.isNotBlank()
         cacheBytes = container.artifactCache.totalBytes()
+        if (loadedKey.isNotBlank()) {
+            validateAndSaveApiKey(loadedKey, saveIfValid = false)
+        }
     }
 
     LaunchedEffect(jobs, activeJobId) {
@@ -167,11 +212,6 @@ fun FrankenTileApp(
         val candidate = overrideDraft?.trim()?.takeIf { it.isNotEmpty() }
             ?: container.secureKeyStore.readApiKey()?.trim()?.takeIf { it.isNotEmpty() }
         return candidate ?: AppSettings.ANONYMOUS_API_KEY
-    }
-
-    fun readableError(t: Throwable): String {
-        val hordeErr = (t as? HordeCallException)?.error
-        return if (hordeErr != null) formatFrankenTileError(hordeErr) else (t.message ?: "Unexpected error.")
     }
 
     suspend fun loadImageModels(forceRefresh: Boolean) {
@@ -309,21 +349,21 @@ fun FrankenTileApp(
 
     val effectiveTheme = themeMode ?: settings.themeMode
     FrankenTileTheme(themeMode = effectiveTheme, systemDark = systemDark) {
-        Scaffold(
-            bottomBar = {
-                NavigationBar {
-                    FrankenTileDestination.entries.forEach { target ->
-                        NavigationBarItem(
-                            selected = destination == target,
-                            onClick = { destination = target },
-                            icon = { Text(target.label.first().toString()) },
-                            label = { Text(target.label) },
-                        )
-                    }
+        FrankenTileNavigationShell(
+            destination = destination,
+            layoutMode = settings.navigationLayoutMode,
+            hasStoredApiKey = hasStoredApiKey,
+            verifiedQuota = settingsQuota,
+            isVerifyingApiKey = settingsVerifying,
+            onSelectDestination = { destination = it },
+            onSelectLayoutMode = { mode ->
+                scope.launch {
+                    container.settingsStore.update { it.copy(navigationLayoutMode = mode) }
                 }
             },
-        ) { innerPadding ->
-            Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+            onOpenApiKeyDialog = { showApiKeyDialog = true },
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
                 when (destination) {
                     FrankenTileDestination.EDITOR -> EditorScreen(
                         state = EditorUiState(
@@ -548,9 +588,10 @@ fun FrankenTileApp(
                                 historyStatus = null
                                 container.hordeClient.findUser(
                                     apiKey = effectiveApiKey(),
-                                    fieldsOnly = "kudos,concurrency,active_generations",
+                                    fieldsOnly = "username,kudos,concurrency,active_generations",
                                 ).onSuccess { quota ->
                                     historyQuota = quota
+                                    settingsQuota = quota
                                     historyStatus = "Account status refreshed."
                                 }.onFailure { err ->
                                     historyError = readableError(err)
@@ -602,40 +643,38 @@ fun FrankenTileApp(
                             verifiedQuota = settingsQuota,
                             cacheBytes = cacheBytes,
                             isVerifying = settingsVerifying,
+                            apiKeyStatusMessage = apiKeyStatus,
+                            apiKeyErrorMessage = apiKeyError,
                             statusMessage = settingsStatus,
                             errorMessage = settingsError,
                         ),
+                        onValidateAndSaveApiKey = { rawKey ->
+                            scope.launch {
+                                validateAndSaveApiKey(rawKey, saveIfValid = true)
+                            }
+                        },
                         onSaveApiKey = { rawKey ->
                             scope.launch {
                                 settingsError = null
+                                apiKeyError = null
                                 val trimmed = rawKey.trim()
                                 if (trimmed.isEmpty()) {
                                     container.secureKeyStore.clearApiKey()
                                     storedApiKey = ""
                                     hasStoredApiKey = false
-                                    settingsStatus = "Cleared API key. Using anonymous access (0000000000)."
+                                    settingsQuota = null
+                                    val msg = "Cleared API key. Using anonymous access (0000000000)."
+                                    apiKeyStatus = msg
+                                    settingsStatus = msg
                                 } else {
                                     container.secureKeyStore.writeApiKey(trimmed)
                                     storedApiKey = trimmed
                                     hasStoredApiKey = true
-                                    settingsStatus = "Saved API key locally."
+                                    settingsQuota = null
+                                    val msg = "Saved API key locally (not yet validated)."
+                                    apiKeyStatus = msg
+                                    settingsStatus = msg
                                 }
-                            }
-                        },
-                        onVerifyApiKey = { rawKey ->
-                            scope.launch {
-                                settingsVerifying = true
-                                settingsError = null
-                                settingsStatus = null
-                                container.hordeClient.findUser(apiKey = effectiveApiKey(rawKey))
-                                    .onSuccess { quota ->
-                                        settingsQuota = quota
-                                        settingsStatus = "Verified key successfully."
-                                    }
-                                    .onFailure { err ->
-                                        settingsError = readableError(err)
-                                    }
-                                settingsVerifying = false
                             }
                         },
                         onClearApiKey = {
@@ -643,9 +682,7 @@ fun FrankenTileApp(
                                 container.secureKeyStore.clearApiKey()
                                 storedApiKey = ""
                                 hasStoredApiKey = false
-                                settingsQuota = null
-                                settingsError = null
-                                settingsStatus = "API key cleared. Anonymous key will be used."
+                                validateAndSaveApiKey("", saveIfValid = false)
                             }
                         },
                         onSaveBaseUrl = { rawUrl ->
@@ -698,6 +735,31 @@ fun FrankenTileApp(
                     )
                 }
             }
+        }
+
+        if (showApiKeyDialog) {
+            ApiKeyDialog(
+                initialKey = storedApiKey,
+                hasStoredApiKey = hasStoredApiKey,
+                verifiedQuota = settingsQuota,
+                isVerifying = settingsVerifying,
+                statusMessage = apiKeyStatus,
+                errorMessage = apiKeyError,
+                onValidateAndSave = { rawKey ->
+                    scope.launch {
+                        validateAndSaveApiKey(rawKey, saveIfValid = true)
+                    }
+                },
+                onUseAnonymous = {
+                    scope.launch {
+                        container.secureKeyStore.clearApiKey()
+                        storedApiKey = ""
+                        hasStoredApiKey = false
+                        validateAndSaveApiKey("", saveIfValid = false)
+                    }
+                },
+                onDismiss = { showApiKeyDialog = false },
+            )
         }
     }
 }

@@ -2,6 +2,7 @@
 
 package net.hordeslop.frankentile.feature.settings
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,9 +11,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -23,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import net.hordeslop.frankentile.core.model.AppSettings
 import net.hordeslop.frankentile.core.model.ExportFormat
+import net.hordeslop.frankentile.core.model.NavigationLayoutMode
 import net.hordeslop.frankentile.core.model.ThemeMode
 import net.hordeslop.frankentile.core.model.UploadFormat
 import net.hordeslop.frankentile.core.model.UserQuota
@@ -35,6 +39,7 @@ import net.hordeslop.frankentile.ui.design.FtOutlinedButton
 import net.hordeslop.frankentile.ui.design.FtSectionHeader
 import net.hordeslop.frankentile.ui.design.FtSurfaceCard
 import net.hordeslop.frankentile.ui.design.FtSwitchRow
+import net.hordeslop.frankentile.ui.design.displayLabel
 import net.hordeslop.frankentile.ui.design.formatBytes
 import net.hordeslop.frankentile.ui.design.formatDecimal
 
@@ -45,6 +50,8 @@ data class SettingsUiState(
     val verifiedQuota: UserQuota? = null,
     val cacheBytes: Long = 0L,
     val isVerifying: Boolean = false,
+    val apiKeyStatusMessage: String? = null,
+    val apiKeyErrorMessage: String? = null,
     val statusMessage: String? = null,
     val errorMessage: String? = null,
 )
@@ -52,8 +59,8 @@ data class SettingsUiState(
 @Composable
 fun SettingsScreen(
     state: SettingsUiState,
+    onValidateAndSaveApiKey: (String) -> Unit,
     onSaveApiKey: (String) -> Unit,
-    onVerifyApiKey: (String) -> Unit,
     onClearApiKey: () -> Unit,
     onSaveBaseUrl: (String) -> Unit,
     onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit,
@@ -91,7 +98,7 @@ fun SettingsScreen(
         FtSurfaceCard {
             FtSectionHeader(
                 title = "AI Horde API Key",
-                subtitle = "Leave blank to use anonymous access (0000000000). On Web/Wasm, keys are stored in browser localStorage; on Android/iOS/Desktop, platform secure storage is used.",
+                subtitle = "Enter your personal AI Horde API key or leave blank for anonymous access (0000000000). Validate to confirm your account name and kudos balance.",
             )
             FtLabeledField(
                 label = "API Key",
@@ -103,25 +110,51 @@ fun SettingsScreen(
             if (state.isVerifying) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
+            if (!state.apiKeyStatusMessage.isNullOrBlank()) {
+                FtBanner(message = state.apiKeyStatusMessage)
+            }
+            if (!state.apiKeyErrorMessage.isNullOrBlank()) {
+                FtBanner(message = state.apiKeyErrorMessage, isError = true)
+            }
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                FtButton(label = "Save Key", onClick = { onSaveApiKey(keyDraft) })
-                FtOutlinedButton(
-                    label = if (state.isVerifying) "Verifying…" else "Verify Key",
-                    onClick = { onVerifyApiKey(keyDraft) },
+                FtButton(
+                    label = if (state.isVerifying) "Validating…" else "Validate & Save",
+                    onClick = { onValidateAndSaveApiKey(keyDraft) },
                     enabled = !state.isVerifying,
                 )
-                FtOutlinedButton(label = "Clear Key", onClick = {
-                    keyDraft = ""
-                    onClearApiKey()
-                })
+                FtOutlinedButton(
+                    label = "Save Without Check",
+                    onClick = { onSaveApiKey(keyDraft) },
+                    enabled = !state.isVerifying,
+                )
+                FtOutlinedButton(
+                    label = "Use Anonymous",
+                    onClick = {
+                        keyDraft = ""
+                        onClearApiKey()
+                    },
+                    enabled = !state.isVerifying,
+                )
             }
             state.verifiedQuota?.let { quota ->
-                FtKeyValueRow("Account", quota.username ?: "anonymous")
-                FtKeyValueRow("Kudos", formatDecimal(quota.kudos, 1))
-                FtKeyValueRow("Concurrency", quota.concurrency.toString())
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        FtKeyValueRow("User Name", quota.username?.takeIf { it.isNotBlank() } ?: "Anonymous#0")
+                        FtKeyValueRow("Kudos Balance", formatDecimal(quota.kudos, 1))
+                        FtKeyValueRow("Concurrency", quota.concurrency.toString())
+                    }
+                }
             }
         }
 
@@ -211,6 +244,18 @@ fun SettingsScreen(
         // Defaults & Appearance Card
         FtSurfaceCard {
             FtSectionHeader(title = "Defaults & Appearance")
+            FtOptionRow(
+                label = "Interface Layout",
+                options = NavigationLayoutMode.entries,
+                selected = s.navigationLayoutMode,
+                optionLabel = NavigationLayoutMode::displayLabel,
+                onSelect = { mode -> onUpdateSettings { it.copy(navigationLayoutMode = mode) } },
+            )
+            Text(
+                text = "Adaptive uses bottom navigation (<600dp), top tabs (600–839dp), and a left navigation rail (≥840dp). Shared across Web, Desktop, Android, and iOS.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             FtOptionRow(
                 label = "Theme",
                 options = ThemeMode.entries,

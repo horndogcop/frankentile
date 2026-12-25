@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import net.hordeslop.frankentile.core.model.FrankenTileError
+import net.hordeslop.frankentile.core.model.NavigationLayoutMode
 import net.hordeslop.frankentile.core.model.toReadableMessage
 import kotlin.math.abs
 import kotlin.math.roundToLong
@@ -97,3 +98,10 @@ fun formatDecimal(value: Double, decimals: Int = 2): String {
 }
 
 fun formatFrankenTileError(error: FrankenTileError): String = error.toReadableMessage()
+
+fun NavigationLayoutMode.displayLabel(): String = when (this) {
+    NavigationLayoutMode.ADAPTIVE -> "Adaptive"
+    NavigationLayoutMode.TOP_TABS -> "Top Tabs"
+    NavigationLayoutMode.BOTTOM_BAR -> "Bottom Bar"
+    NavigationLayoutMode.MENU_DRIVEN -> "Menu-Driven"
+}
