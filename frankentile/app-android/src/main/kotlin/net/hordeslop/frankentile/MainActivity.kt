@@ -7,14 +7,26 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import net.hordeslop.frankentile.core.platform.AndroidPlatformContext
 import net.hordeslop.frankentile.ui.shell.FrankenTileApp
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        AndroidPlatformContext.attachActivity(this)
         setContent {
             FrankenTileApp(systemDark = isSystemInDarkTheme())
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        AndroidPlatformContext.attachActivity(this)
+    }
+
+    override fun onPause() {
+        AndroidPlatformContext.detachActivity(this)
+        super.onPause()
     }
 }
