@@ -16,6 +16,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.yield
 import net.hordeslop.frankentile.core.horde.HordeCallException
 import net.hordeslop.frankentile.core.horde.HordeClient
 import net.hordeslop.frankentile.core.horde.InterrogationResult
@@ -308,6 +309,7 @@ class DefaultJobOrchestrator(
         }
 
         val preparedSource = if (initial.plan.config.stripTransparentRgb) {
+            yield()
             transparentStripper.stripHiddenRgb(decodedSource)
         } else {
             decodedSource
@@ -470,12 +472,15 @@ class DefaultJobOrchestrator(
                 cp = cp.copy(status = TileStatus.SUBMITTING, attempts = cp.attempts + 1, lastError = null)
                 onCheckpoint(cp, null)
 
+                yield()
                 val tileImage = edgePadder.extractAndPad(preparedSource, rect, record.plan.config.edgePaddingMode)
+                yield()
                 val encodedTile = imageCodec.encode(
                     tileImage,
                     record.plan.config.uploadFormat,
                     record.plan.config.uploadQuality,
                 )
+                yield()
                 val rawBase64 = FrankenTileBase64.encode(encodedTile)
 
                 val submitResult = when (val mode = record.mode) {
