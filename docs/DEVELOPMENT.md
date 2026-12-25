@@ -176,7 +176,7 @@ Run Gradle from inside `frankentile/`:
 
 ```sh
 cd frankentile
-gradle --configuration-cache checkLicenseHeaders :core-model:jvmTest :core-imaging:jvmTest :core-horde:jvmTest :core-persistence:jvmTest :core-orchestrator:jvmTest :app-desktop:compileKotlin
+gradle --configuration-cache checkLicenseHeaders :core-model:jvmTest :core-platform:jvmTest :core-imaging:jvmTest :core-horde:jvmTest :core-persistence:jvmTest :core-orchestrator:jvmTest :app-desktop:compileKotlin
 gradle --configuration-cache :app-android:assembleDebug :app-android:lintDebug
 gradle --configuration-cache :app-wasm:wasmJsBrowserProductionWebpack
 gradle --configuration-cache :composeApp:compileKotlinIosSimulatorArm64 # macOS only, best-effort
@@ -184,7 +184,7 @@ gradle --configuration-cache :composeApp:compileKotlinIosSimulatorArm64 # macOS 
 
 ## Current Stage
 
-**Stage 1 — Scaffold, Dual License, Notes, CI & Compilable Stubs.** Implementation proceeds sequentially through Stages 2–6:
+**Stage 4 — `:core-platform` Native `expect`/`actual` Bridges.** Implementation proceeds sequentially through Stages 5–6:
 
 1. **Stage 1**: Scaffold, dual license, docs, CI, and compiling stubs *(no placeholder tests)*.
 2. **Stage 2**: `:core-model` invariants, `:core-imaging` math/stitcher/heatmap/synthetic sample + functional pipeline tests.

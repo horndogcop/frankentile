@@ -41,6 +41,7 @@ jobs:
           gradle --configuration-cache \
             checkLicenseHeaders \
             :core-model:jvmTest \
+            :core-platform:jvmTest \
             :core-imaging:jvmTest \
             :core-horde:jvmTest \
             :core-persistence:jvmTest \
