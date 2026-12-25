@@ -355,26 +355,42 @@ class HordeClientFunctionalTest {
         assertEquals(listOf(4_000L, 6_000L), delays)
     }
 
+    private data class ErrorMappingCase(
+        val status: HttpStatusCode,
+        val body: String,
+        val expectedError: FrankenTileError,
+        val headers: Map<String, String> = emptyMap(),
+    )
+
     @Test
     fun httpAndRcErrorsMapToTypedFrankenTileErrors() = runTest {
         val cases = listOf(
-            Triple(HttpStatusCode.Unauthorized, """{"message":"bad"}""", emptyMap<String, String>()) to FrankenTileError.InvalidApiKey,
-            Triple(HttpStatusCode.PaymentRequired, """{"message":"no kudos"}""", emptyMap()) to FrankenTileError.InsufficientKudos,
-            Triple(HttpStatusCode.NotFound, """{"message":"gone"}""", emptyMap()) to FrankenTileError.TaskExpired,
-            Triple(HttpStatusCode.TooManyRequests, """{"message":"slow down"}""", mapOf(HttpHeaders.RetryAfter to "7")) to FrankenTileError.RateLimited(7_000L),
-            Triple(HttpStatusCode.BadRequest, """{"rc":"KudosUpfront","message":"need kudos"}""", emptyMap()) to FrankenTileError.InsufficientKudos,
-            Triple(HttpStatusCode.BadRequest, """{"rc":"NoActiveWorkers","message":"none"}""", emptyMap()) to FrankenTileError.NoActiveWorkers("caption"),
-            Triple(HttpStatusCode.BadRequest, """{"rc":"TooManyPrompts","message":"queue full"}""", mapOf(HttpHeaders.RetryAfter to "3")) to FrankenTileError.RateLimited(3_000L),
+            ErrorMappingCase(HttpStatusCode.Unauthorized, """{"message":"bad"}""", FrankenTileError.InvalidApiKey),
+            ErrorMappingCase(HttpStatusCode.PaymentRequired, """{"message":"no kudos"}""", FrankenTileError.InsufficientKudos),
+            ErrorMappingCase(HttpStatusCode.NotFound, """{"message":"gone"}""", FrankenTileError.TaskExpired),
+            ErrorMappingCase(
+                status = HttpStatusCode.TooManyRequests,
+                body = """{"message":"slow down"}""",
+                expectedError = FrankenTileError.RateLimited(7_000L),
+                headers = mapOf(HttpHeaders.RetryAfter to "7"),
+            ),
+            ErrorMappingCase(HttpStatusCode.BadRequest, """{"rc":"KudosUpfront","message":"need kudos"}""", FrankenTileError.InsufficientKudos),
+            ErrorMappingCase(HttpStatusCode.BadRequest, """{"rc":"NoActiveWorkers","message":"none"}""", FrankenTileError.NoActiveWorkers("caption")),
+            ErrorMappingCase(
+                status = HttpStatusCode.BadRequest,
+                body = """{"rc":"TooManyPrompts","message":"queue full"}""",
+                expectedError = FrankenTileError.RateLimited(3_000L),
+                headers = mapOf(HttpHeaders.RetryAfter to "3"),
+            ),
         )
 
-        for ((spec, expectedError) in cases) {
-            val (status, body, extraHeaders) = spec
-            val engine = MockEngine { respond(body, status, jsonHeaders(extraHeaders)) }
+        for (case in cases) {
+            val engine = MockEngine { respond(case.body, case.status, jsonHeaders(case.headers)) }
             val client = createClient(engine)
             val err = assertIs<HordeCallException>(
                 client.submitAutoCaption("key", "Zm9v", false, true).exceptionOrNull(),
             ).error
-            assertEquals(expectedError, err)
+            assertEquals(case.expectedError, err)
         }
     }
 
