@@ -35,7 +35,7 @@ class PersistenceFunctionalTest {
             outputHeight = 2048,
             cols = 1,
             rows = 1,
-            config = TileConfig(tileSize = 512, overlap = 0, scaleFactor = 4),
+            config = TileConfig(tileSize = 512, overlap = 0, scaleFactor = 4.0),
             tiles = listOf(
                 TileRect(
                     id = tileId,
@@ -159,5 +159,67 @@ class PersistenceFunctionalTest {
         cache.clearAll()
         assertEquals(0L, cache.totalBytes())
         assertNotNull(blobs.get("unrelated/keep.bin"))
+    }
+
+    @Test
+    fun jobRepositoryDeserializesLegacyIntegerScaleFactorsAndMissingRequestDimensions() = runTest {
+        val legacyJson = """
+            [
+              {
+                "id": "legacy-1",
+                "title": "legacy.png",
+                "status": "IDLE",
+                "mode": {
+                  "type": "net.hordeslop.frankentile.core.model.UpscaleModeConfig.Img2Img",
+                  "model": "stable_diffusion",
+                  "prompt": "sharp",
+                  "inlineUpscaleFactor": 2
+                },
+                "plan": {
+                  "sourceWidth": 512,
+                  "sourceHeight": 512,
+                  "outputWidth": 1024,
+                  "outputHeight": 1024,
+                  "cols": 1,
+                  "rows": 1,
+                  "config": {
+                    "tileSize": 512,
+                    "overlap": 0,
+                    "scaleFactor": 2
+                  },
+                  "tiles": [
+                    {
+                      "id": "r0_c0",
+                      "col": 0,
+                      "row": 0,
+                      "srcX": 0,
+                      "srcY": 0,
+                      "srcWidth": 512,
+                      "srcHeight": 512,
+                      "padLeft": 0,
+                      "padTop": 0,
+                      "padRight": 0,
+                      "padBottom": 0,
+                      "targetX": 0,
+                      "targetY": 0,
+                      "targetWidth": 1024,
+                      "targetHeight": 1024
+                    }
+                  ]
+                },
+                "sourceBlobKey": "job/legacy-1/source.bin",
+                "createdAtEpochMs": 1000,
+                "updatedAtEpochMs": 1000,
+                "tiles": {}
+              }
+            ]
+        """.trimIndent()
+        val disk = FakeAtomicTextStore(mapOf("jobs.json" to legacyJson))
+        val repo = LocalJobRepository(disk)
+        val loaded = repo.jobs.first().single()
+        assertEquals(2.0, loaded.mode.scaleFactor)
+        assertEquals(2.0, loaded.plan.config.scaleFactor)
+        assertEquals(1024, loaded.plan.tiles.single().effectiveRequestWidth)
+        assertEquals(1024, loaded.plan.tiles.single().effectiveRequestHeight)
     }
 }

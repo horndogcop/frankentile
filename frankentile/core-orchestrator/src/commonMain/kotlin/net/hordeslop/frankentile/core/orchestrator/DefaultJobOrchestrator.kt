@@ -514,8 +514,8 @@ class DefaultJobOrchestrator(
                         hordeClient.submitImg2Img(
                             apiKey = apiKey,
                             rawBase64Image = rawBase64,
-                            width = tileImage.width,
-                            height = tileImage.height,
+                            width = rect.effectiveRequestWidth,
+                            height = rect.effectiveRequestHeight,
                             mode = effectiveMode,
                             seed = seed,
                             trustedWorkers = settings.trustedWorkers,

@@ -45,6 +45,7 @@ import net.hordeslop.frankentile.core.horde.HordeModelCompatibility
 import net.hordeslop.frankentile.core.imaging.DefaultSeamHeatmapRenderer
 import net.hordeslop.frankentile.core.model.AlchemistExtraForm
 import net.hordeslop.frankentile.core.model.AlchemistUpscaler
+import net.hordeslop.frankentile.core.model.AppSettings
 import net.hordeslop.frankentile.core.model.ColorMatchMode
 import net.hordeslop.frankentile.core.model.DryRunEstimate
 import net.hordeslop.frankentile.core.model.EdgePaddingMode
@@ -74,6 +75,8 @@ import net.hordeslop.frankentile.ui.design.FtSwitchRow
 import net.hordeslop.frankentile.ui.design.FtLabeledField
 import net.hordeslop.frankentile.ui.design.formatDecimal
 import net.hordeslop.frankentile.ui.design.formatFrankenTileError
+import net.hordeslop.frankentile.ui.design.formatScaleFactor
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -637,7 +640,7 @@ private fun TileInspectorCard(
     FtSurfaceCard {
         FtSectionHeader(
             title = "Tile Inspector: ${tile.id.value}",
-            subtitle = "Row ${tile.row}, Col ${tile.col} · ${tile.srcWidth}×${tile.srcHeight} src · pad L${tile.padLeft}/T${tile.padTop}/R${tile.padRight}/B${tile.padBottom}",
+            subtitle = "Row ${tile.row}, Col ${tile.col} · ${tile.srcWidth}×${tile.srcHeight} src → ${tile.targetWidth}×${tile.targetHeight} out (req ${tile.effectiveRequestWidth}×${tile.effectiveRequestHeight}) · pad L${tile.padLeft}/T${tile.padTop}/R${tile.padRight}/B${tile.padBottom}",
         )
         FtKeyValueRow("Status", tileStatus.name)
         FtKeyValueRow("Attempts", (checkpoint?.attempts ?: 0).toString())
@@ -725,6 +728,15 @@ private fun ModeConfigCard(
 
         when (val mode = job.mode) {
             is UpscaleModeConfig.Alchemist -> {
+                var targetScaleDraft by remember(job.id) {
+                    mutableStateOf(
+                        mode.targetScaleFactor?.let { formatScaleFactor(it).removeSuffix("×") }.orEmpty(),
+                    )
+                }
+                val alchemistScaleOptions = remember {
+                    listOf<Double?>(null, 0.5, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0)
+                }
+
                 FtOptionRow(
                     label = "Alchemist Upscaler",
                     options = AlchemistUpscaler.entries,
@@ -732,6 +744,48 @@ private fun ModeConfigCard(
                     optionLabel = { "${it.apiName} (${it.scaleFactor}×)" },
                     onSelect = { onUpdateMode(mode.copy(upscaler = it)) },
                 )
+
+                val currentTarget = mode.targetScaleFactor
+                FtOptionRow(
+                    label = "Target Output Scale (optional)",
+                    options = alchemistScaleOptions,
+                    selected = alchemistScaleOptions.firstOrNull { opt ->
+                        if (opt == null) currentTarget == null
+                        else currentTarget != null && abs(opt - currentTarget) < 1e-4
+                    },
+                    optionLabel = { it?.let(::formatScaleFactor) ?: "Native (${mode.upscaler.scaleFactor}×)" },
+                    onSelect = { chosen ->
+                        targetScaleDraft = chosen?.let { formatScaleFactor(it).removeSuffix("×") }.orEmpty()
+                        onUpdateMode(mode.copy(targetScaleFactor = chosen))
+                    },
+                )
+
+                val alchScaleInvalid = targetScaleDraft.isNotBlank() &&
+                    (targetScaleDraft.toDoubleOrNull()?.let { !it.isFinite() || it !in AppSettings.MIN_SCALE_FACTOR..AppSettings.MAX_SCALE_FACTOR } != false)
+                FtLabeledField(
+                    label = "Custom output scale (blank = native ${mode.upscaler.scaleFactor}×)",
+                    value = targetScaleDraft,
+                    onValueChange = { raw ->
+                        targetScaleDraft = raw
+                        val trimmed = raw.trim()
+                        if (trimmed.isEmpty()) {
+                            onUpdateMode(mode.copy(targetScaleFactor = null))
+                        } else {
+                            val parsed = trimmed.toDoubleOrNull()
+                            if (parsed != null && parsed.isFinite() && parsed in AppSettings.MIN_SCALE_FACTOR..AppSettings.MAX_SCALE_FACTOR) {
+                                onUpdateMode(mode.copy(targetScaleFactor = parsed))
+                            }
+                        }
+                    },
+                    placeholder = "e.g. 1.5, 2.5, 3.0",
+                )
+                if (alchScaleInvalid) {
+                    Text(
+                        text = "Enter a number between ${AppSettings.MIN_SCALE_FACTOR} and ${AppSettings.MAX_SCALE_FACTOR}, or leave blank for native scale.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
 
                 Text(
                     text = "Optional Post-Processing Forms",
@@ -885,12 +939,43 @@ private fun ModeConfigCard(
                     )
                 }
 
+                var scaleDraft by remember(job.id) {
+                    mutableStateOf(formatScaleFactor(mode.inlineUpscaleFactor).removeSuffix("×"))
+                }
+                val scaleOptions = remember { listOf(0.5, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0) }
+                val scaleInvalid = scaleDraft.trim().toDoubleOrNull()
+                    ?.let { !it.isFinite() || it !in AppSettings.MIN_SCALE_FACTOR..AppSettings.MAX_SCALE_FACTOR } != false
+
                 FtOptionRow(
-                    label = "Inline Upscale Factor",
-                    options = listOf(1, 2, 4),
-                    selected = mode.inlineUpscaleFactor,
-                    optionLabel = { "${it}×" },
-                    onSelect = { onUpdateMode(mode.copy(inlineUpscaleFactor = it)) },
+                    label = "Output Scale Factor",
+                    options = scaleOptions,
+                    selected = scaleOptions.firstOrNull { abs(it - mode.inlineUpscaleFactor) < 1e-4 } ?: -1.0,
+                    optionLabel = ::formatScaleFactor,
+                    onSelect = { chosen ->
+                        scaleDraft = formatScaleFactor(chosen).removeSuffix("×")
+                        onUpdateMode(mode.copy(inlineUpscaleFactor = chosen))
+                    },
+                )
+                FtLabeledField(
+                    label = "Custom scale (${AppSettings.MIN_SCALE_FACTOR}–${AppSettings.MAX_SCALE_FACTOR})",
+                    value = scaleDraft,
+                    onValueChange = { raw ->
+                        scaleDraft = raw
+                        val parsed = raw.trim().toDoubleOrNull()
+                        if (parsed != null && parsed.isFinite() && parsed in AppSettings.MIN_SCALE_FACTOR..AppSettings.MAX_SCALE_FACTOR) {
+                            onUpdateMode(mode.copy(inlineUpscaleFactor = parsed))
+                        }
+                    },
+                    placeholder = "e.g. 1.5, 2.25, 3.0",
+                )
+                Text(
+                    text = if (scaleInvalid) {
+                        "Enter a number between ${AppSettings.MIN_SCALE_FACTOR} and ${AppSettings.MAX_SCALE_FACTOR}."
+                    } else {
+                        "Output ${job.plan.outputWidth}×${job.plan.outputHeight} px · sent directly to AI Horde i2i (rounded to multiples of 64, cropped locally without resizing)."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (scaleInvalid) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
                 FtSwitchRow(

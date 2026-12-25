@@ -11,7 +11,9 @@ import net.hordeslop.frankentile.core.model.TileRect
 import net.hordeslop.frankentile.core.model.UpscaleModeConfig
 import net.hordeslop.frankentile.core.platform.RawPixelImage
 import kotlin.math.floor
+import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * Computes non-empty overlapping tiles covering the full source image while enforcing
@@ -36,18 +38,70 @@ class DefaultTilePlanner : TilePlanner {
         val cols = xSpans.size
         val rows = ySpans.size
 
-        val outputWidth = sourceWidth * scale
-        val outputHeight = sourceHeight * scale
+        val outputWidth = (sourceWidth * scale).roundToInt().coerceAtLeast(1)
+        val outputHeight = (sourceHeight * scale).roundToInt().coerceAtLeast(1)
 
         val tiles = ArrayList<TileRect>(cols * rows)
         for (row in 0 until rows) {
             val ySpan = ySpans[row]
-            val paddedH = PixelOps.ceilToMultiple(ySpan.size, MULTIPLE_OF_64).coerceAtLeast(MULTIPLE_OF_64)
+            val targetY = (ySpan.start * scale).roundToInt().coerceIn(0, (outputHeight - 1).coerceAtLeast(0))
+            val targetBottom = if (row == rows - 1) {
+                outputHeight
+            } else {
+                ((ySpan.start + ySpan.size) * scale).roundToInt().coerceIn(targetY + 1, outputHeight)
+            }
+            val targetHeight = (targetBottom - targetY).coerceAtLeast(1)
+
+            val reqOutH: Int
+            val paddedH: Int
+            when (mode) {
+                is UpscaleModeConfig.Img2Img -> {
+                    reqOutH = PixelOps.ceilToMultiple(targetHeight, MULTIPLE_OF_64).coerceAtLeast(MULTIPLE_OF_64)
+                    paddedH = max(ySpan.size, (reqOutH / scale).roundToInt())
+                    require(paddedH <= AppSettings.MAX_I2I_INPUT_DIMENSION) {
+                        "Padded i2i tile input height ($paddedH) exceeds AI Horde limit (${AppSettings.MAX_I2I_INPUT_DIMENSION}). Reduce tile size slightly."
+                    }
+                    require(reqOutH <= AppSettings.MAX_I2I_OUTPUT_DIMENSION) {
+                        "Requested i2i output height ($reqOutH) exceeds AI Horde limit (${AppSettings.MAX_I2I_OUTPUT_DIMENSION})."
+                    }
+                }
+
+                is UpscaleModeConfig.Alchemist -> {
+                    paddedH = PixelOps.ceilToMultiple(ySpan.size, MULTIPLE_OF_64).coerceAtLeast(MULTIPLE_OF_64)
+                    reqOutH = paddedH * mode.upscaler.scaleFactor
+                }
+            }
             val padBottom = (paddedH - ySpan.size).coerceAtLeast(0)
 
             for (col in 0 until cols) {
                 val xSpan = xSpans[col]
-                val paddedW = PixelOps.ceilToMultiple(xSpan.size, MULTIPLE_OF_64).coerceAtLeast(MULTIPLE_OF_64)
+                val targetX = (xSpan.start * scale).roundToInt().coerceIn(0, (outputWidth - 1).coerceAtLeast(0))
+                val targetRight = if (col == cols - 1) {
+                    outputWidth
+                } else {
+                    ((xSpan.start + xSpan.size) * scale).roundToInt().coerceIn(targetX + 1, outputWidth)
+                }
+                val targetWidth = (targetRight - targetX).coerceAtLeast(1)
+
+                val reqOutW: Int
+                val paddedW: Int
+                when (mode) {
+                    is UpscaleModeConfig.Img2Img -> {
+                        reqOutW = PixelOps.ceilToMultiple(targetWidth, MULTIPLE_OF_64).coerceAtLeast(MULTIPLE_OF_64)
+                        paddedW = max(xSpan.size, (reqOutW / scale).roundToInt())
+                        require(paddedW <= AppSettings.MAX_I2I_INPUT_DIMENSION) {
+                            "Padded i2i tile input width ($paddedW) exceeds AI Horde limit (${AppSettings.MAX_I2I_INPUT_DIMENSION}). Reduce tile size slightly."
+                        }
+                        require(reqOutW <= AppSettings.MAX_I2I_OUTPUT_DIMENSION) {
+                            "Requested i2i output width ($reqOutW) exceeds AI Horde limit (${AppSettings.MAX_I2I_OUTPUT_DIMENSION})."
+                        }
+                    }
+
+                    is UpscaleModeConfig.Alchemist -> {
+                        paddedW = PixelOps.ceilToMultiple(xSpan.size, MULTIPLE_OF_64).coerceAtLeast(MULTIPLE_OF_64)
+                        reqOutW = paddedW * mode.upscaler.scaleFactor
+                    }
+                }
                 val padRight = (paddedW - xSpan.size).coerceAtLeast(0)
 
                 tiles.add(
@@ -63,10 +117,12 @@ class DefaultTilePlanner : TilePlanner {
                         padTop = 0,
                         padRight = padRight,
                         padBottom = padBottom,
-                        targetX = xSpan.start * scale,
-                        targetY = ySpan.start * scale,
-                        targetWidth = xSpan.size * scale,
-                        targetHeight = ySpan.size * scale,
+                        targetX = targetX,
+                        targetY = targetY,
+                        targetWidth = targetWidth,
+                        targetHeight = targetHeight,
+                        requestWidth = reqOutW,
+                        requestHeight = reqOutH,
                     ),
                 )
             }
@@ -84,13 +140,13 @@ class DefaultTilePlanner : TilePlanner {
         )
     }
 
-    private fun validateModeLimits(tileSize: Int, scale: Int, mode: UpscaleModeConfig) {
+    private fun validateModeLimits(tileSize: Int, scale: Double, mode: UpscaleModeConfig) {
         when (mode) {
             is UpscaleModeConfig.Img2Img -> {
                 require(tileSize <= AppSettings.MAX_I2I_INPUT_DIMENSION) {
                     "i2i tile input size ($tileSize) exceeds AI Horde limit (${AppSettings.MAX_I2I_INPUT_DIMENSION})."
                 }
-                val outDim = tileSize * scale
+                val outDim = PixelOps.ceilToMultiple((tileSize * scale).roundToInt().coerceAtLeast(1), MULTIPLE_OF_64)
                 require(outDim <= AppSettings.MAX_I2I_OUTPUT_DIMENSION) {
                     "i2i output tile size ($outDim) exceeds AI Horde limit (${AppSettings.MAX_I2I_OUTPUT_DIMENSION})."
                 }

@@ -510,10 +510,11 @@ fun FrankenTileApp(
                             scope.launch {
                                 editorError = null
                                 editorStatus = "Estimating kudos via dry_run…"
+                                val sampleTile = activeJob?.plan?.tiles?.firstOrNull()
                                 val result = container.hordeClient.estimateI2iCost(
                                     apiKey = effectiveApiKey(),
-                                    width = tileConfig.tileSize,
-                                    height = tileConfig.tileSize,
+                                    width = sampleTile?.effectiveRequestWidth ?: tileConfig.tileSize,
+                                    height = sampleTile?.effectiveRequestHeight ?: tileConfig.tileSize,
                                     mode = i2iMode,
                                 )
                                 result.onSuccess {

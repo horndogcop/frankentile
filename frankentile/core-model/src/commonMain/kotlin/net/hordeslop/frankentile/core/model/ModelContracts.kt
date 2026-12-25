@@ -123,7 +123,7 @@ enum class InterrogationState {
 
 @Serializable
 sealed interface UpscaleModeConfig {
-    val scaleFactor: Int
+    val scaleFactor: Double
 
     @Serializable
     data class Alchemist(
@@ -131,13 +131,20 @@ sealed interface UpscaleModeConfig {
         val extraForms: List<AlchemistExtraForm> = emptyList(),
         val finalResizeWidth: Int? = null,
         val finalResizeHeight: Int? = null,
+        val targetScaleFactor: Double? = null,
     ) : UpscaleModeConfig {
         init {
             require(finalResizeWidth == null || finalResizeWidth > 0) { "finalResizeWidth must be positive" }
             require(finalResizeHeight == null || finalResizeHeight > 0) { "finalResizeHeight must be positive" }
+            require(
+                targetScaleFactor == null ||
+                    (targetScaleFactor.isFinite() && targetScaleFactor in AppSettings.MIN_SCALE_FACTOR..AppSettings.MAX_SCALE_FACTOR),
+            ) {
+                "targetScaleFactor must be between ${AppSettings.MIN_SCALE_FACTOR} and ${AppSettings.MAX_SCALE_FACTOR}"
+            }
         }
 
-        override val scaleFactor: Int get() = upscaler.scaleFactor
+        override val scaleFactor: Double get() = targetScaleFactor ?: upscaler.scaleFactor.toDouble()
     }
 
     @Serializable
@@ -151,7 +158,7 @@ sealed interface UpscaleModeConfig {
         val sharedSeed: String = "",
         val useSharedSeed: Boolean = true,
         val inlinePostProcessing: List<String> = emptyList(),
-        val inlineUpscaleFactor: Int = 1,
+        val inlineUpscaleFactor: Double = 1.0,
         val nsfw: Boolean = false,
         val censorNsfw: Boolean = true,
     ) : UpscaleModeConfig {
@@ -159,10 +166,15 @@ sealed interface UpscaleModeConfig {
             require(denoisingStrength in 0f..1f) { "denoisingStrength must be in 0..1" }
             require(steps > 0) { "steps must be positive" }
             require(cfgScale > 0f) { "cfgScale must be positive" }
-            require(inlineUpscaleFactor in setOf(1, 2, 4)) { "inlineUpscaleFactor must be 1, 2, or 4" }
+            require(
+                inlineUpscaleFactor.isFinite() &&
+                    inlineUpscaleFactor in AppSettings.MIN_SCALE_FACTOR..AppSettings.MAX_SCALE_FACTOR,
+            ) {
+                "inlineUpscaleFactor must be between ${AppSettings.MIN_SCALE_FACTOR} and ${AppSettings.MAX_SCALE_FACTOR}"
+            }
         }
 
-        override val scaleFactor: Int get() = inlineUpscaleFactor
+        override val scaleFactor: Double get() = inlineUpscaleFactor
     }
 }
 
@@ -170,7 +182,7 @@ sealed interface UpscaleModeConfig {
 data class TileConfig(
     val tileSize: Int = 512,
     val overlap: Int = 64,
-    val scaleFactor: Int = 4,
+    val scaleFactor: Double = 4.0,
     val edgePaddingMode: EdgePaddingMode = EdgePaddingMode.MIRROR_REFLECT,
     val featherCurve: FeatherCurve = FeatherCurve.COSINE,
     val featherWidthPx: Int = 64,
@@ -183,7 +195,9 @@ data class TileConfig(
     init {
         require(tileSize >= 64 && tileSize % 64 == 0) { "tileSize must be a positive multiple of 64" }
         require(overlap >= 0 && overlap < tileSize / 2) { "overlap must be in [0, tileSize / 2)" }
-        require(scaleFactor in setOf(1, 2, 4)) { "scaleFactor must be 1, 2, or 4" }
+        require(scaleFactor.isFinite() && scaleFactor in AppSettings.MIN_SCALE_FACTOR..AppSettings.MAX_SCALE_FACTOR) {
+            "scaleFactor must be between ${AppSettings.MIN_SCALE_FACTOR} and ${AppSettings.MAX_SCALE_FACTOR}"
+        }
         require(featherWidthPx >= 0) { "featherWidthPx must be non-negative" }
         require(colorMatchClamp in 0f..1f) { "colorMatchClamp must be in 0..1" }
         require(uploadQuality in 1..100) { "uploadQuality must be in 1..100" }
@@ -209,9 +223,13 @@ data class TileRect(
     val targetY: Int,
     val targetWidth: Int,
     val targetHeight: Int,
+    val requestWidth: Int = 0,
+    val requestHeight: Int = 0,
 ) {
     val paddedWidth: Int get() = srcWidth + padLeft + padRight
     val paddedHeight: Int get() = srcHeight + padTop + padBottom
+    val effectiveRequestWidth: Int get() = if (requestWidth > 0) requestWidth else targetWidth
+    val effectiveRequestHeight: Int get() = if (requestHeight > 0) requestHeight else targetHeight
 }
 
 @Serializable
@@ -357,6 +375,8 @@ data class AppSettings(
         const val ANONYMOUS_API_KEY = "0000000000"
         const val MAX_I2I_INPUT_DIMENSION = 2048
         const val MAX_I2I_OUTPUT_DIMENSION = 4096
+        const val MIN_SCALE_FACTOR = 0.25
+        const val MAX_SCALE_FACTOR = 4.0
         const val MAX_ALCHEMIST_PIXELS = 3072 * 3072
         const val MAX_ALCHEMIST_SERVER_TILES = 255
     }

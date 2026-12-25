@@ -30,6 +30,7 @@ import net.hordeslop.frankentile.ui.design.FtOutlinedButton
 import net.hordeslop.frankentile.ui.design.FtSectionHeader
 import net.hordeslop.frankentile.ui.design.FtSurfaceCard
 import net.hordeslop.frankentile.ui.design.formatDecimal
+import net.hordeslop.frankentile.ui.design.formatScaleFactor
 
 data class HistoryUiState(
     val jobs: List<JobRecord> = emptyList(),
@@ -157,8 +158,8 @@ private fun HistoryJobCard(
     val failed = job.tiles.values.count { it.status == TileStatus.FAILED }
     val pending = job.tiles.values.count { it.status == TileStatus.PENDING }
     val modeLabel = when (val m = job.mode) {
-        is UpscaleModeConfig.Alchemist -> "Alchemist · ${m.upscaler.apiName} (${m.scaleFactor}×)"
-        is UpscaleModeConfig.Img2Img -> "Img2Img · ${m.model} (${m.scaleFactor}×)"
+        is UpscaleModeConfig.Alchemist -> "Alchemist · ${m.upscaler.apiName} (${formatScaleFactor(m.scaleFactor)})"
+        is UpscaleModeConfig.Img2Img -> "Img2Img · ${m.model} (${formatScaleFactor(m.scaleFactor)})"
     }
 
     FtSurfaceCard {

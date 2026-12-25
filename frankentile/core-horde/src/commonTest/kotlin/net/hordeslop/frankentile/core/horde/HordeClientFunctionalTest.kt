@@ -262,24 +262,32 @@ class HordeClientFunctionalTest {
         )
         val client = createClient(engine)
 
-        val tooBig = client.submitImg2Img("key", "AAAA", 2560, 512, mode, "42", false, true)
+        val tooBig = client.submitImg2Img("key", "AAAA", 4160, 512, mode, "42", false, true)
         assertIs<FrankenTileError.InvalidDimensions>(
             assertIs<HordeCallException>(tooBig.exceptionOrNull()).error,
         )
+        val notMultiple = client.submitImg2Img("key", "AAAA", 500, 512, mode, "42", false, true)
+        assertIs<FrankenTileError.InvalidDimensions>(
+            assertIs<HordeCallException>(notMultiple.exceptionOrNull()).error,
+        )
 
-        val estimate = client.estimateI2iCost("key", 512, 512, mode).getOrThrow()
+        val estimate = client.estimateI2iCost("key", 768, 576, mode).getOrThrow()
         assertEquals(6.5, estimate.kudos)
         assertEquals("EpicRealism", estimate.resolvedModel)
         val dryRunBody = testJson.parseToJsonElement(bodies[0]).jsonObject
         assertEquals("crisp photograph ### blurry", dryRunBody["prompt"]!!.jsonPrimitive.content)
         assertTrue(dryRunBody["dry_run"]!!.jsonPrimitive.boolean)
+        assertEquals("768", dryRunBody["params"]!!.jsonObject["width"]!!.jsonPrimitive.content)
+        assertEquals("576", dryRunBody["params"]!!.jsonObject["height"]!!.jsonPrimitive.content)
         assertNull(dryRunBody["source_image"])
 
-        val taskId = client.submitImg2Img("key", "data:image/webp;base64,UklGRg==", 512, 512, mode, "42", false, true).getOrThrow()
+        val taskId = client.submitImg2Img("key", "data:image/webp;base64,UklGRg==", 2560, 1536, mode, "42", false, true).getOrThrow()
         assertEquals(HordeTaskId("gen-1"), taskId)
         val submitBody = testJson.parseToJsonElement(bodies[1]).jsonObject
         assertEquals("UklGRg==", submitBody["source_image"]!!.jsonPrimitive.content)
         assertEquals("img2img", submitBody["source_processing"]!!.jsonPrimitive.content)
+        assertEquals("2560", submitBody["params"]!!.jsonObject["width"]!!.jsonPrimitive.content)
+        assertEquals("1536", submitBody["params"]!!.jsonObject["height"]!!.jsonPrimitive.content)
         assertTrue(submitBody["r2"]!!.jsonPrimitive.boolean)
 
         assertTrue(client.checkGeneration(taskId).getOrThrow().done)
