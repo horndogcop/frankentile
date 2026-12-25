@@ -184,11 +184,11 @@ gradle --configuration-cache :composeApp:compileKotlinIosSimulatorArm64 # macOS 
 
 ## Current Stage
 
-**Stage 5 — `:core-orchestrator` + Compose UI Features/Shell.** Implementation proceeds sequentially through Stage 6:
+**Stage 6 — Hardening, Packaging & First Prerelease.** Implementation stages:
 
 1. **Stage 1**: Scaffold, dual license, docs, CI, and compiling stubs *(no placeholder tests)*.
 2. **Stage 2**: `:core-model` invariants, `:core-imaging` math/stitcher/heatmap/synthetic sample + functional pipeline tests.
 3. **Stage 3**: `:core-horde` Ktor v2 client, `:core-persistence` atomic repos/cache + `MockEngine` functional protocol tests.
 4. **Stage 4**: `:core-platform` native `expect`/`actual` bridges across Android, iOS *(best-effort)*, Desktop, and Wasm.
-5. **Stage 5**: `:core-orchestrator` + Compose UI features/shell + functional job-lifecycle tests.
-6. **Stage 6**: Row-band stress verification, Wasm trimming, R8 release check, Desktop portable JAR/zip + release-tag OS installers, prerelease.
+5. **Stage 5**: `:core-orchestrator` + Compose UI features/shell (Adaptive / Top Tabs / Bottom Bar / Menu-Driven layouts & API key validation) + functional job-lifecycle tests.
+6. **Stage 6**: Row-band stress verification, Wasm PWA/bundle polish, Android R8 release verification, Desktop portable JAR/deb/msi packaging, and GitHub prerelease workflow.

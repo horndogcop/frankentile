@@ -26,16 +26,18 @@
    - Max **output** per request after inline `post_processing` upscalers: `4096 × 4096` (without inline upscaler, output matches input).
    - Accepts raw `WebP`, `PNG`, or `JPEG` base64 (no data-URL prefix).
 4. **Account status (`GET /api/v2/find_user`)**
-   - Supports `X-Fields` header (e.g., `kudos,concurrency,active_generations`).
+   - Supports `X-Fields` header (e.g., `username,kudos,concurrency,active_generations`).
+   - Invalid API keys return `HTTP 404` with `rc = "UserNotFound"` (mapped alongside `InvalidAPIKey` to `InvalidApiKey`).
    - `active_generations` lists **directly owned** requests only; shared-key requests expose aggregate counts only via `GET /api/v2/sharedkeys/{id}`.
 
 ## Platform Notes
 
-- **iOS**: Best-effort only — compiled on `macos-latest` CI; no local iOS/macOS device available for manual testing. `calf-navigation` is excluded in favor of `commonMain` Compose navigation.
-- **Desktop**: Cross-platform portable JAR/zip builds once on Linux CI (requires local Java 17+). Native `.msi`/`.dmg` installers with bundled JRE require matching OS runners and `jpackage`/`jlink` on release tags.
-- **Wasm**: Manifest-only PWA (no asset-caching service worker, preventing stale `skiko.wasm`/JS on GitHub Pages). Browser `<canvas>` pixel limits apply only on Wasm.
+- **iOS**: Best-effort only — compiled on `macos-latest` CI on pull requests, manual dispatch, and `v*` release tags (keeping normal `main` pushes fast); no local iOS/macOS device available for manual testing. `calf-navigation` is excluded in favor of `commonMain` Compose navigation.
+- **Desktop**: Cross-platform portable JAR/deb/msi packaging configured via Compose Desktop + `.github/workflows/release.yml`.
+- **Wasm**: Manifest-only PWA with SVG icon (no asset-caching service worker, preventing stale `skiko.wasm`/JS on GitHub Pages). Browser `<canvas>` pixel limits apply only on Wasm.
 
 ## CI Status
 
-- Stage 1 scaffold written locally; GitHub Actions workflow prepared at `.github/workflows/ci.yml`.
+- GitHub Actions CI (`ci.yml`) runs license header checks, JVM tests across core modules, `:app-desktop:compileKotlin`, Android Debug + R8 Release + Lint, Wasm production bundle + GitHub Pages deploy, and PR/tag iOS compilation.
+- Release packaging workflow (`release.yml`) triggers on `v*` tags to build and attach Android, Wasm, and Desktop artifacts via GitHub Release.
 - Container environment has Node.js only (no JDK/Kotlin/Gradle); full compilation and tests run in GitHub Actions CI.

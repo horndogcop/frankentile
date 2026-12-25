@@ -65,8 +65,8 @@ jobs:
         with:
           build-root-directory: frankentile
 
-      - name: Assemble Android Debug and Lint
-        run: gradle --configuration-cache :app-android:assembleDebug :app-android:lintDebug
+      - name: Assemble Android Debug, Release (R8) and Lint
+        run: gradle --configuration-cache :app-android:assembleDebug :app-android:assembleRelease :app-android:lintDebug
 
   verify-wasm:
     runs-on: ubuntu-latest
@@ -112,6 +112,7 @@ jobs:
         uses: actions/deploy-pages@v5
 
   verify-ios:
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
     runs-on: macos-latest
     steps:
       - name: Checkout
