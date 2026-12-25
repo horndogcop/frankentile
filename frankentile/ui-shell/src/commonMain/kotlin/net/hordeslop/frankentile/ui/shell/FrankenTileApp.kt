@@ -373,10 +373,15 @@ fun FrankenTileApp(
                             scope.launch {
                                 editorError = null
                                 editorStatus = "Starting upscale…"
-                                container.jobOrchestrator.startJob(current.id)
-                                outputReloadTick++
-                                editorStatus = null
-                                refreshCacheBytes()
+                                try {
+                                    container.jobOrchestrator.startJob(current.id)
+                                    outputReloadTick++
+                                } catch (t: Throwable) {
+                                    editorError = readableError(t)
+                                } finally {
+                                    editorStatus = null
+                                    refreshCacheBytes()
+                                }
                             }
                         },
                         onPause = {
@@ -391,10 +396,15 @@ fun FrankenTileApp(
                             scope.launch {
                                 editorError = null
                                 editorStatus = "Resuming job…"
-                                container.jobOrchestrator.resumeJob(current.id)
-                                outputReloadTick++
-                                editorStatus = null
-                                refreshCacheBytes()
+                                try {
+                                    container.jobOrchestrator.resumeJob(current.id)
+                                    outputReloadTick++
+                                } catch (t: Throwable) {
+                                    editorError = readableError(t)
+                                } finally {
+                                    editorStatus = null
+                                    refreshCacheBytes()
+                                }
                             }
                         },
                         onCancel = {
@@ -429,9 +439,15 @@ fun FrankenTileApp(
                             scope.launch {
                                 editorError = null
                                 editorStatus = "Testing tile ${tileId.value}…"
-                                container.jobOrchestrator.testSingleTile(current.id, tileId, override)
-                                editorStatus = null
-                                refreshCacheBytes()
+                                try {
+                                    container.jobOrchestrator.testSingleTile(current.id, tileId, override)
+                                    outputReloadTick++
+                                } catch (t: Throwable) {
+                                    editorError = readableError(t)
+                                } finally {
+                                    editorStatus = null
+                                    refreshCacheBytes()
+                                }
                             }
                         },
                         onRetryTile = { tileId: TileId, override: TileOverride? ->
@@ -439,9 +455,15 @@ fun FrankenTileApp(
                             scope.launch {
                                 editorError = null
                                 editorStatus = "Retrying tile ${tileId.value}…"
-                                container.jobOrchestrator.retryTile(current.id, tileId, override)
-                                editorStatus = null
-                                refreshCacheBytes()
+                                try {
+                                    container.jobOrchestrator.retryTile(current.id, tileId, override)
+                                    outputReloadTick++
+                                } catch (t: Throwable) {
+                                    editorError = readableError(t)
+                                } finally {
+                                    editorStatus = null
+                                    refreshCacheBytes()
+                                }
                             }
                         },
                         onEstimateCost = { i2iMode, tileConfig ->

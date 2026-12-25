@@ -160,6 +160,15 @@ fun EditorScreen(
         )
     }
 
+    val failedTileError = remember(job.tiles) {
+        job.tiles.values
+            .firstOrNull { it.status == TileStatus.FAILED && !it.lastError.isNullOrBlank() }
+            ?.let { "${it.id.value}: ${it.lastError}" }
+    }
+    val visibleErrorText = state.errorMessage
+        ?: effectiveJobState.lastError?.let(::formatFrankenTileError)
+        ?: failedTileError
+
     val previewContent: @Composable (Modifier) -> Unit = { panelMod ->
         Column(
             modifier = panelMod,
@@ -187,7 +196,7 @@ fun EditorScreen(
                 hasOutput = state.outputPreview != null,
                 isBusy = state.isBusy,
                 statusMessage = state.statusMessage,
-                errorMessage = state.errorMessage,
+                errorMessage = visibleErrorText,
                 onStartUpscale = onStartUpscale,
                 onPause = onPause,
                 onResume = onResume,
@@ -237,34 +246,43 @@ fun EditorScreen(
         }
     }
 
-    BoxWithConstraints(
+    Column(
         modifier = modifier.fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (maxWidth >= 840.dp) {
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                previewContent(
-                    Modifier
-                        .weight(1.35f)
+        if (!visibleErrorText.isNullOrBlank()) {
+            FtBanner(message = visibleErrorText, isError = true)
+        }
+
+        BoxWithConstraints(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) {
+            if (maxWidth >= 840.dp) {
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    previewContent(
+                        Modifier
+                            .weight(1.35f)
+                            .verticalScroll(rememberScrollState()),
+                    )
+                    controlsContent(
+                        Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
+                    )
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
                         .verticalScroll(rememberScrollState()),
-                )
-                controlsContent(
-                    Modifier
-                        .weight(1f)
-                        .verticalScroll(rememberScrollState()),
-                )
-            }
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                previewContent(Modifier.fillMaxWidth())
-                controlsContent(Modifier.fillMaxWidth())
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    previewContent(Modifier.fillMaxWidth())
+                    controlsContent(Modifier.fillMaxWidth())
+                }
             }
         }
     }
@@ -489,7 +507,14 @@ private fun EditorActionBar(
         val fraction = activeState.completedTiles.toFloat() / total.toFloat()
         val isRunning = activeState.status == JobStatus.RUNNING
         val isPaused = activeState.status == JobStatus.PAUSED
+        val hasFailed = activeState.failedTiles > 0
         val canResume = isPaused || (activeState.completedTiles in 1 until activeState.totalTiles)
+        val primaryLabel = when {
+            hasFailed -> "Retry Failed"
+            canResume -> "Resume"
+            else -> "Start Upscale"
+        }
+        val primaryAction = if (canResume || hasFailed) onResume else onStartUpscale
 
         FtSectionHeader(
             title = "Job Controls",
@@ -508,8 +533,8 @@ private fun EditorActionBar(
         ) {
             if (!isRunning) {
                 FtButton(
-                    label = if (canResume) "Resume" else "Start Upscale",
-                    onClick = if (canResume) onResume else onStartUpscale,
+                    label = primaryLabel,
+                    onClick = primaryAction,
                     enabled = !isBusy,
                 )
             } else {
@@ -777,6 +802,13 @@ private fun ModeConfigCard(
                     placeholder = "high detail, sharp focus, faithful texture",
                     singleLine = false,
                 )
+                if (prompt.isBlank()) {
+                    Text(
+                        text = "Prompt is required by AI Horde img2img endpoints.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 FtLabeledField(
                     label = "Negative prompt",
                     value = negPrompt,
