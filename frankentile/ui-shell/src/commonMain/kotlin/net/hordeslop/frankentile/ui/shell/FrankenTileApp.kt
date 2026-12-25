@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,6 +81,7 @@ fun FrankenTileApp(
     var destination by remember { mutableStateOf(FrankenTileDestination.EDITOR) }
     var activeJobId by remember { mutableStateOf<JobId?>(null) }
     var nextSeq by remember { mutableLongStateOf(1L) }
+    var outputReloadTick by remember { mutableIntStateOf(0) }
 
     var sourcePreview by remember { mutableStateOf<RawPixelImage?>(null) }
     var outputPreview by remember { mutableStateOf<RawPixelImage?>(null) }
@@ -128,24 +130,28 @@ fun FrankenTileApp(
         activeJobId?.let { id -> jobs.firstOrNull { it.id == id } }
     }
 
-    // Decode source preview whenever active job changes.
+    // Decode source preview only when switching jobs and we haven't already decoded it.
+    var loadedSourceJobId by remember { mutableStateOf<JobId?>(null) }
     LaunchedEffect(activeJob?.id, activeJob?.sourceBlobKey) {
         val job = activeJob
         if (job == null) {
+            loadedSourceJobId = null
             sourcePreview = null
             outputPreview = null
             return@LaunchedEffect
         }
+        if (loadedSourceJobId == job.id && sourcePreview != null) return@LaunchedEffect
         sourcePreview = try {
             container.artifactCache.getBlob(job.sourceBlobKey)?.let { container.imageCodec.decodeRgba(it) }
+                .also { loadedSourceJobId = job.id }
         } catch (t: Throwable) {
             editorError = "Could not decode source preview: ${t.message}"
             null
         }
     }
 
-    // Reload output preview whenever the active job updates (completion or offline re-stitch).
-    LaunchedEffect(activeJob?.id, activeJob?.updatedAtEpochMs) {
+    // Reload output preview only when switching jobs or explicitly after stitch/completion.
+    LaunchedEffect(activeJob?.id, outputReloadTick) {
         val job = activeJob ?: return@LaunchedEffect
         outputPreview = try {
             val outKey = DefaultJobOrchestrator.jobOutputBlobKey(job.id)
@@ -177,13 +183,14 @@ fun FrankenTileApp(
     suspend fun createJobFromImageBytes(
         bytes: ByteArray,
         title: String,
+        predecoded: RawPixelImage? = null,
     ) {
         editorBusy = true
         editorError = null
         editorStatus = "Decoding image…"
         dryRunEstimate = null
         try {
-            val meta = container.imageCodec.decodeMetadata(bytes, fileName = title)
+            val decoded = predecoded ?: container.imageCodec.decodeRgba(bytes)
             val now = container.clock.nowEpochMillis()
             val id = JobId("job-$now-${nextSeq++}")
             val sourceKey = "job/${id.value}/source.bin"
@@ -192,8 +199,8 @@ fun FrankenTileApp(
             val mode = UpscaleModeConfig.Alchemist()
             val tileConfig = settings.defaultTileConfig.copy(scaleFactor = mode.scaleFactor)
             val plan = container.tilePlanner.plan(
-                sourceWidth = meta.width,
-                sourceHeight = meta.height,
+                sourceWidth = decoded.width,
+                sourceHeight = decoded.height,
                 config = tileConfig,
                 mode = mode,
             )
@@ -212,9 +219,12 @@ fun FrankenTileApp(
                 tiles = checkpoints,
             )
             container.jobRepository.upsert(record)
+            sourcePreview = decoded
+            outputPreview = null
+            loadedSourceJobId = id
             activeJobId = id
             destination = FrankenTileDestination.EDITOR
-            editorStatus = "Loaded $title (${meta.width}×${meta.height}, ${plan.totalTiles} tile(s))."
+            editorStatus = "Loaded $title (${decoded.width}×${decoded.height}, ${plan.totalTiles} tile(s))."
             refreshCacheBytes()
         } catch (t: Throwable) {
             editorError = "Failed to open image: ${t.message ?: "Unknown error"}"
@@ -249,7 +259,11 @@ fun FrankenTileApp(
             try {
                 val sample = container.syntheticSampleGenerator.generate(width = 640, height = 480)
                 val pngBytes = container.imageCodec.encode(sample, UploadFormat.PNG, 100)
-                createJobFromImageBytes(bytes = pngBytes, title = "synthetic-sample-640x480.png")
+                createJobFromImageBytes(
+                    bytes = pngBytes,
+                    title = "synthetic-sample-640x480.png",
+                    predecoded = sample,
+                )
             } catch (t: Throwable) {
                 editorError = "Failed to generate synthetic sample: ${t.message}"
                 editorStatus = null
@@ -324,6 +338,7 @@ fun FrankenTileApp(
                                 editorError = null
                                 editorStatus = "Starting upscale…"
                                 container.jobOrchestrator.startJob(current.id)
+                                outputReloadTick++
                                 editorStatus = null
                                 refreshCacheBytes()
                             }
@@ -341,6 +356,7 @@ fun FrankenTileApp(
                                 editorError = null
                                 editorStatus = "Resuming job…"
                                 container.jobOrchestrator.resumeJob(current.id)
+                                outputReloadTick++
                                 editorStatus = null
                                 refreshCacheBytes()
                             }
@@ -361,6 +377,7 @@ fun FrankenTileApp(
                                 editorStatus = "Re-stitching cached tiles offline…"
                                 try {
                                     container.jobOrchestrator.reStitchOffline(current.id, current.plan.config)
+                                    outputReloadTick++
                                     editorStatus = "Offline re-stitch complete."
                                     refreshCacheBytes()
                                 } catch (t: Throwable) {

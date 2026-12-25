@@ -53,6 +53,7 @@ import net.hordeslop.frankentile.core.model.JobStatus
 import net.hordeslop.frankentile.core.model.TileConfig
 import net.hordeslop.frankentile.core.model.TileId
 import net.hordeslop.frankentile.core.model.TileOverride
+import net.hordeslop.frankentile.core.model.TilePlan
 import net.hordeslop.frankentile.core.model.TileRect
 import net.hordeslop.frankentile.core.model.TileStatus
 import net.hordeslop.frankentile.core.model.UploadFormat
@@ -72,6 +73,7 @@ import net.hordeslop.frankentile.ui.design.FtSwitchRow
 import net.hordeslop.frankentile.ui.design.FtLabeledField
 import net.hordeslop.frankentile.ui.design.formatDecimal
 import net.hordeslop.frankentile.ui.design.formatFrankenTileError
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -136,7 +138,8 @@ fun EditorScreen(
         state.outputPreview?.let { rawRgbaToImageBitmap(it.width, it.height, it.rgba) }
     }
     val heatmapBitmap = remember(job.plan) {
-        val raw = heatmapRenderer.render(job.plan)
+        val previewPlan = downscalePlanForPreview(job.plan, maxSide = 640)
+        val raw = heatmapRenderer.render(previewPlan)
         rawRgbaToImageBitmap(raw.width, raw.height, raw.rgba)
     }
 
@@ -919,6 +922,33 @@ private fun TilingConfigCard(
             onCheckedChange = { onUpdateTileConfig(cfg.copy(stripTransparentRgb = it)) },
         )
     }
+}
+
+private fun downscalePlanForPreview(plan: TilePlan, maxSide: Int): TilePlan {
+    val longest = max(plan.outputWidth, plan.outputHeight)
+    if (longest <= maxSide) return plan
+    val factor = maxSide.toDouble() / longest.toDouble()
+    val outW = (plan.outputWidth * factor).roundToInt().coerceAtLeast(1)
+    val outH = (plan.outputHeight * factor).roundToInt().coerceAtLeast(1)
+    val sx = outW.toDouble() / plan.sourceWidth.coerceAtLeast(1).toDouble()
+    val sy = outH.toDouble() / plan.sourceHeight.coerceAtLeast(1).toDouble()
+    val scaledTiles = plan.tiles.map { rect ->
+        val x0 = (rect.srcX * sx).toInt().coerceIn(0, outW - 1)
+        val y0 = (rect.srcY * sy).toInt().coerceIn(0, outH - 1)
+        val x1 = ((rect.srcX + rect.srcWidth) * sx).roundToInt().coerceIn(x0 + 1, outW)
+        val y1 = ((rect.srcY + rect.srcHeight) * sy).roundToInt().coerceIn(y0 + 1, outH)
+        rect.copy(
+            targetX = x0,
+            targetY = y0,
+            targetWidth = x1 - x0,
+            targetHeight = y1 - y0,
+        )
+    }
+    return plan.copy(
+        outputWidth = outW,
+        outputHeight = outH,
+        tiles = scaledTiles,
+    )
 }
 
 private fun tileStatusColor(status: TileStatus): Color = when (status) {
