@@ -49,8 +49,8 @@ jobs:
       - name: Build Wasm production distribution
         run: |
           gradle --configuration-cache :app-wasm:wasmJsBrowserDistribution
-          mkdir -p ../dist
-          (cd app-wasm/build/dist/wasmJs/productionExecutable && zip -r "../../../../../dist/frankentile-${GITHUB_REF_NAME}-wasm.zip" .)
+          mkdir -p "${GITHUB_WORKSPACE}/dist"
+          (cd app-wasm/build/dist/wasmJs/productionExecutable && zip -r "${GITHUB_WORKSPACE}/dist/frankentile-${GITHUB_REF_NAME}-wasm.zip" .)
       - uses: actions/upload-artifact@v4
         with:
           name: wasm-bundle
