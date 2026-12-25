@@ -2,6 +2,7 @@
 
 package net.hordeslop.frankentile.core.testing
 
+import net.hordeslop.frankentile.core.platform.AtomicTextStore
 import net.hordeslop.frankentile.core.platform.BackgroundGuard
 import net.hordeslop.frankentile.core.platform.BlobStorage
 import net.hordeslop.frankentile.core.platform.KeepAwake
@@ -47,6 +48,20 @@ class FakeBlobStorage : BlobStorage {
         map.keys.filter { it.startsWith(prefix) }
 
     override suspend fun totalBytes(): Long = map.values.sumOf { it.size.toLong() }
+}
+
+class FakeAtomicTextStore(initial: Map<String, String> = emptyMap()) : AtomicTextStore {
+    private val files = linkedMapOf<String, String>().apply { putAll(initial) }
+
+    override suspend fun read(name: String): String? = files[name]
+
+    override suspend fun write(name: String, content: String) {
+        files[name] = content
+    }
+
+    override suspend fun delete(name: String) {
+        files.remove(name)
+    }
 }
 
 class FakeBackgroundGuard : BackgroundGuard {
