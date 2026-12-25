@@ -2,8 +2,14 @@
 
 package net.hordeslop.frankentile.ui.shell
 
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -347,23 +353,46 @@ fun FrankenTileApp(
         }
     }
 
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+
     val effectiveTheme = themeMode ?: settings.themeMode
     FrankenTileTheme(themeMode = effectiveTheme, systemDark = systemDark) {
-        FrankenTileNavigationShell(
-            destination = destination,
-            layoutMode = settings.navigationLayoutMode,
-            hasStoredApiKey = hasStoredApiKey,
-            verifiedQuota = settingsQuota,
-            isVerifyingApiKey = settingsVerifying,
-            onSelectDestination = { destination = it },
-            onSelectLayoutMode = { mode ->
-                scope.launch {
-                    container.settingsStore.update { it.copy(navigationLayoutMode = mode) }
-                }
-            },
-            onOpenApiKeyDialog = { showApiKeyDialog = true },
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    detectTapGestures(onTap = {
+                        focusManager.clearFocus()
+                        keyboardController?.hide()
+                    })
+                },
+            color = MaterialTheme.colorScheme.background,
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            FrankenTileNavigationShell(
+                destination = destination,
+                layoutMode = settings.navigationLayoutMode,
+                hasStoredApiKey = hasStoredApiKey,
+                verifiedQuota = settingsQuota,
+                isVerifyingApiKey = settingsVerifying,
+                onSelectDestination = { destination = it },
+                onSelectLayoutMode = { mode ->
+                    scope.launch {
+                        container.settingsStore.update { it.copy(navigationLayoutMode = mode) }
+                    }
+                },
+                onOpenApiKeyDialog = { showApiKeyDialog = true },
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(Unit) {
+                            detectTapGestures(onTap = {
+                                focusManager.clearFocus()
+                                keyboardController?.hide()
+                            })
+                        },
+                ) {
                 when (destination) {
                     FrankenTileDestination.EDITOR -> EditorScreen(
                         state = EditorUiState(
@@ -737,6 +766,7 @@ fun FrankenTileApp(
                 }
             }
         }
+    }
 
         if (showApiKeyDialog) {
             ApiKeyDialog(

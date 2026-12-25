@@ -7,6 +7,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import net.hordeslop.frankentile.core.platform.AndroidPlatformContext
 import net.hordeslop.frankentile.ui.shell.FrankenTileApp
 
@@ -27,6 +29,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         AndroidPlatformContext.detachActivity(this)
+        window.decorView.clearFocus()
+        WindowInsetsControllerCompat(window, window.decorView).hide(WindowInsetsCompat.Type.ime())
         super.onPause()
     }
 }
