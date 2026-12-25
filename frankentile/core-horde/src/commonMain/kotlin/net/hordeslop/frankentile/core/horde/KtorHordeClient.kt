@@ -672,10 +672,15 @@ class KtorHordeClient(
         }
     }
 
-    private fun composePrompt(positive: String, negative: String): String {
+    internal fun composePrompt(positive: String, negative: String): String {
         val pos = positive.trim()
         val neg = negative.trim()
-        return if (neg.isEmpty()) pos else "$pos ### $neg"
+        return when {
+            pos.isEmpty() && neg.isEmpty() -> "###"
+            neg.isEmpty() -> pos
+            pos.isEmpty() -> "### $neg"
+            else -> "$pos ### $neg"
+        }
     }
 
     private fun InterrogationStatusDto.toDomain(id: HordeTaskId): InterrogationResult {

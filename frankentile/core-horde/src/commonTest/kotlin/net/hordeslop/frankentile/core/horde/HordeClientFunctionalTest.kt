@@ -568,4 +568,41 @@ class HordeClientFunctionalTest {
         assertTrue(unknownInpaint.inpaintingOnly)
         assertEquals(false, unknownInpaint.supportsImg2Img)
     }
+
+    @Test
+    fun composePrompt_formatsPromptAndNegativePromptCorrectlyIncludingBlankCases() = runTest {
+        val recordedBodies = mutableListOf<String>()
+        val engine = MockEngine { request ->
+            recordedBodies += readBody(request)
+            if (request.method == HttpMethod.Post && request.url.encodedPath.endsWith("/generate/async")) {
+                respond("""{"id":"gen-blank"}""", HttpStatusCode.Accepted, jsonHeaders())
+            } else {
+                respond("""{"message":"unexpected"}""", HttpStatusCode.BadRequest, jsonHeaders())
+            }
+        }
+        val client = createClient(engine)
+
+        // Direct unit check on composePrompt contract
+        assertEquals("###", client.composePrompt("", ""))
+        assertEquals("###", client.composePrompt("   ", "  \n  "))
+        assertEquals("### ugly, blurry", client.composePrompt("", "ugly, blurry"))
+        assertEquals("### ugly, blurry", client.composePrompt("   ", "  ugly, blurry  "))
+        assertEquals("sharp photo", client.composePrompt("sharp photo", ""))
+        assertEquals("sharp photo", client.composePrompt("  sharp photo  ", "   "))
+        assertEquals("sharp photo ### ugly, blurry", client.composePrompt("sharp photo", "ugly, blurry"))
+        assertEquals("sharp photo ### ugly, blurry", client.composePrompt("  sharp photo  ", "  ugly, blurry  "))
+
+        // End-to-end submit with blank prompt & negative prompt submits "###"
+        val blankMode = UpscaleModeConfig.Img2Img(prompt = "", negativePrompt = "")
+        val id = client.submitImg2Img("key", "UklGRg==", 512, 512, blankMode, "1", false, true).getOrThrow()
+        assertEquals(HordeTaskId("gen-blank"), id)
+        val bodyJson = testJson.parseToJsonElement(recordedBodies[0]).jsonObject
+        assertEquals("###", bodyJson["prompt"]!!.jsonPrimitive.content)
+
+        // End-to-end submit with blank prompt & non-empty negative prompt submits "### <neg>"
+        val negOnlyMode = UpscaleModeConfig.Img2Img(prompt = "  ", negativePrompt = "blurry, artifacts")
+        client.submitImg2Img("key", "UklGRg==", 512, 512, negOnlyMode, "1", false, true).getOrThrow()
+        val negBodyJson = testJson.parseToJsonElement(recordedBodies[1]).jsonObject
+        assertEquals("### blurry, artifacts", negBodyJson["prompt"]!!.jsonPrimitive.content)
+    }
 }
