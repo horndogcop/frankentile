@@ -27,6 +27,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -589,7 +591,11 @@ class KtorHordeClient(
             null
         }
         val rc = errorBody?.rc
-        val message = errorBody?.message?.takeIf { it.isNotBlank() } ?: "HTTP ${response.status.value}"
+        val fallbackBody = bodyText.trim().take(240).takeIf { it.isNotEmpty() }
+        val message = errorBody?.message?.takeIf { it.isNotBlank() }
+            ?: fallbackBody
+            ?: "HTTP ${response.status.value}"
+        val fieldErrors = extractFieldErrors(errorBody?.errors)
 
         if (rc.equals("InvalidAPIKey", ignoreCase = true)) {
             return FrankenTileError.InvalidApiKey
@@ -605,12 +611,31 @@ class KtorHordeClient(
         }
 
         return when (response.status.value) {
+            400, 422 -> FrankenTileError.BadRequest(message = message, fieldErrors = fieldErrors)
             401, 403 -> FrankenTileError.InvalidApiKey
             402 -> FrankenTileError.InsufficientKudos
             404 -> FrankenTileError.TaskExpired
             429 -> FrankenTileError.RateLimited(computeRetryAfterMs(response))
             else -> FrankenTileError.Network("HTTP ${response.status.value}: $message")
         }
+    }
+
+    private fun extractFieldErrors(errors: JsonObject?): Map<String, String> {
+        if (errors == null || errors.isEmpty()) return emptyMap()
+        val parsed = linkedMapOf<String, String>()
+        for ((field, element) in errors) {
+            val detail = formatErrorElement(element)
+            if (detail.isNotBlank()) {
+                parsed[field] = detail
+            }
+        }
+        return parsed
+    }
+
+    private fun formatErrorElement(element: JsonElement): String = when (element) {
+        is JsonPrimitive -> element.contentOrNull?.trim().orEmpty()
+        is JsonArray -> element.joinToString("; ") { formatErrorElement(it) }.trim()
+        is JsonObject -> element.entries.joinToString(", ") { (k, v) -> "$k: ${formatErrorElement(v)}" }.trim()
     }
 
     private fun computeRetryAfterMs(response: HttpResponse): Long {

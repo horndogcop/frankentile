@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import net.hordeslop.frankentile.core.model.FrankenTileError
+import net.hordeslop.frankentile.core.model.toReadableMessage
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
@@ -95,18 +96,4 @@ fun formatDecimal(value: Double, decimals: Int = 2): String {
     return "$sign$whole.$frac"
 }
 
-fun formatFrankenTileError(error: FrankenTileError): String = when (error) {
-    is FrankenTileError.Network -> "Network error: ${error.message}"
-    is FrankenTileError.RateLimited -> "Rate limited. Waiting ${(error.retryAfterMs + 999L) / 1_000L}s before retrying."
-    FrankenTileError.InvalidApiKey -> "Invalid API key. Check Settings or clear the key to use anonymous access."
-    FrankenTileError.InsufficientKudos -> "Insufficient kudos for this request."
-    is FrankenTileError.NoActiveWorkers -> "No active workers available for model '${error.model}'."
-    is FrankenTileError.InvalidDimensions -> "Invalid tile dimensions: ${error.reason}"
-    is FrankenTileError.InvalidEndpointUrl -> "Invalid endpoint URL: ${error.reason}"
-    is FrankenTileError.WorkerFaulted -> "Worker faulted: ${error.message}"
-    FrankenTileError.TaskExpired -> "The AI Horde task expired (20-minute TTL). Retry the tile."
-    FrankenTileError.DecodeFailed -> "Could not decode image bytes."
-    FrankenTileError.StorageFull -> "Local storage is full. Purge unused cache in Settings."
-    FrankenTileError.CorsOrBlockedHint -> "Request blocked or CORS error. Check browser extensions or custom endpoint URL."
-    FrankenTileError.Cancelled -> "Job cancelled. Any returned partial results were saved locally."
-}
+fun formatFrankenTileError(error: FrankenTileError): String = error.toReadableMessage()

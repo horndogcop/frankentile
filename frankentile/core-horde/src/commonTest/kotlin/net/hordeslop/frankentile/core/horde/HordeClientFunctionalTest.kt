@@ -25,6 +25,7 @@ import net.hordeslop.frankentile.core.model.FrankenTileError
 import net.hordeslop.frankentile.core.model.HordeTaskId
 import net.hordeslop.frankentile.core.model.InterrogationState
 import net.hordeslop.frankentile.core.model.UpscaleModeConfig
+import net.hordeslop.frankentile.core.model.toReadableMessage
 import net.hordeslop.frankentile.core.testing.FakeClock
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -382,6 +383,14 @@ class HordeClientFunctionalTest {
                 expectedError = FrankenTileError.RateLimited(3_000L),
                 headers = mapOf(HttpHeaders.RetryAfter to "3"),
             ),
+            ErrorMappingCase(
+                status = HttpStatusCode.BadRequest,
+                body = """{"errors":{"prompt":"'' should be non-empty"},"message":"Input payload validation failed"}""",
+                expectedError = FrankenTileError.BadRequest(
+                    message = "Input payload validation failed",
+                    fieldErrors = mapOf("prompt" to "'' should be non-empty"),
+                ),
+            ),
         )
 
         for (case in cases) {
@@ -392,6 +401,15 @@ class HordeClientFunctionalTest {
             ).error
             assertEquals(case.expectedError, err)
         }
+
+        val badReq = FrankenTileError.BadRequest(
+            message = "Input payload validation failed",
+            fieldErrors = mapOf("prompt" to "'' should be non-empty"),
+        )
+        assertEquals(
+            "Bad request: Input payload validation failed (prompt: '' should be non-empty)",
+            badReq.toReadableMessage(),
+        )
     }
 
     @Test

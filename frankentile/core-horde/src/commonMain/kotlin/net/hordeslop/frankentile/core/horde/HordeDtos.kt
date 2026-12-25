@@ -159,4 +159,5 @@ internal data class GenerationStatusDto(
 internal data class HordeErrorBodyDto(
     val message: String? = null,
     val rc: String? = null,
+    val errors: JsonObject? = null,
 )

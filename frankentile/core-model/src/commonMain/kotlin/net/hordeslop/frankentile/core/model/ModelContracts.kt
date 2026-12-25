@@ -355,6 +355,10 @@ data class AppSettings(
 
 sealed interface FrankenTileError {
     data class Network(val message: String) : FrankenTileError
+    data class BadRequest(
+        val message: String,
+        val fieldErrors: Map<String, String> = emptyMap(),
+    ) : FrankenTileError
     data class RateLimited(val retryAfterMs: Long) : FrankenTileError
     data object InvalidApiKey : FrankenTileError
     data object InsufficientKudos : FrankenTileError
@@ -367,4 +371,28 @@ sealed interface FrankenTileError {
     data object StorageFull : FrankenTileError
     data object CorsOrBlockedHint : FrankenTileError
     data object Cancelled : FrankenTileError
+}
+
+fun FrankenTileError.toReadableMessage(): String = when (this) {
+    is FrankenTileError.Network -> "Network error: $message"
+    is FrankenTileError.BadRequest -> {
+        val details = fieldErrors.entries.joinToString("; ") { (field, reason) -> "$field: $reason" }
+        if (details.isNotEmpty()) {
+            "Bad request: $message ($details)"
+        } else {
+            "Bad request: $message"
+        }
+    }
+    is FrankenTileError.RateLimited -> "Rate limited. Waiting ${(retryAfterMs + 999L) / 1_000L}s before retrying."
+    FrankenTileError.InvalidApiKey -> "Invalid API key. Check Settings or clear the key to use anonymous access."
+    FrankenTileError.InsufficientKudos -> "Insufficient kudos for this request."
+    is FrankenTileError.NoActiveWorkers -> "No active workers available for model '$model'."
+    is FrankenTileError.InvalidDimensions -> "Invalid tile dimensions: $reason"
+    is FrankenTileError.InvalidEndpointUrl -> "Invalid endpoint URL: $reason"
+    is FrankenTileError.WorkerFaulted -> "Worker faulted: $message"
+    FrankenTileError.TaskExpired -> "The AI Horde task expired (20-minute TTL). Retry the tile."
+    FrankenTileError.DecodeFailed -> "Could not decode image bytes."
+    FrankenTileError.StorageFull -> "Local storage is full. Purge unused cache in Settings."
+    FrankenTileError.CorsOrBlockedHint -> "Request blocked or CORS error. Check browser extensions or custom endpoint URL."
+    FrankenTileError.Cancelled -> "Job cancelled. Any returned partial results were saved locally."
 }
