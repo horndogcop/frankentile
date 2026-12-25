@@ -1,0 +1,28 @@
+# Gradle & Kotlin Multiplatform
+.gradle/
+**/build/
+!gradle/wrapper/gradle-wrapper.jar
+local.properties
+*.hprof
+.kotlin/
+
+# IDEs & OS
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+*.log
+
+# Env & secrets
+.env*
+!.env.example
+
+# Android / Signing
+*.keystore
+*.jks
+
+# iOS / Xcode (best-effort)
+iosApp/Pods/
+iosApp/*.xcworkspace/xcuserdata/
+iosApp/*.xcodeproj/xcuserdata/
+DerivedData/

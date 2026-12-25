@@ -1,0 +1,15 @@
+FrankenTile
+Copyright contributors to https://github.com/horndogcop/frankentile
+
+This project is dual-licensed under your choice of:
+  - Apache License, Version 2.0 (LICENSE-APACHE)
+  - The Unlicense (LICENSE-UNLICENSE)
+
+SPDX-License-Identifier: Apache-2.0 OR Unlicense
+
+Key upstream dependencies (each retains its own license):
+  - Kotlin & kotlinx libraries (Apache-2.0)
+  - Compose Multiplatform & JetBrains Lifecycle (Apache-2.0)
+  - Ktor Client (Apache-2.0)
+  - Calf (`calf-ui`, `calf-file-picker`) (Apache-2.0)
+  - AI Horde public REST API v2 (https://aihorde.net)
