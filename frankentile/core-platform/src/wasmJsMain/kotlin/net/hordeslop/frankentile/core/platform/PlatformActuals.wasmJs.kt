@@ -464,7 +464,10 @@ private class WasmBlobStorage : BlobStorage {
     override suspend fun delete(key: String) {
         val encodedKey = PlatformCodecHelpers.encodeStorageKey(key)
         withIdbFallback(
-            fallback = { memoryFallback.remove(key) },
+            fallback = {
+                memoryFallback.remove(key)
+                Unit
+            },
             idbOp = { onErr, onFinish ->
                 jsIdbDelete(encodedKey = encodedKey, onOk = { onFinish(Unit) }, onErr = onErr)
             },
