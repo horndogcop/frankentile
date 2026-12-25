@@ -10,10 +10,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DrawerValue
@@ -158,10 +161,14 @@ fun FrankenTileNavigationShell(
             }
 
             EffectiveChromeMode.NAV_RAIL -> {
-                Scaffold { innerPadding ->
-                    Row(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background,
+                ) {
+                    Row(modifier = Modifier.fillMaxSize()) {
                         NavigationRail(
                             containerColor = MaterialTheme.colorScheme.surface,
+                            modifier = Modifier.fillMaxHeight(),
                         ) {
                             FrankenTileDestination.entries.forEach { target ->
                                 NavigationRailItem(
@@ -183,7 +190,12 @@ fun FrankenTileNavigationShell(
                             color = MaterialTheme.colorScheme.outline,
                             modifier = Modifier.fillMaxHeight().widthIn(min = 1.dp, max = 1.dp),
                         ) {}
-                        Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .navigationBarsPadding(),
+                        ) {
                             ShellHeaderBar(
                                 layoutMode = layoutMode,
                                 showMenuButton = false,
@@ -213,7 +225,9 @@ fun FrankenTileNavigationShell(
                     drawerContent = {
                         ModalDrawerSheet(modifier = Modifier.widthIn(max = 300.dp)) {
                             Column(
-                                modifier = Modifier.padding(16.dp),
+                                modifier = Modifier
+                                    .statusBarsPadding()
+                                    .padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Text(
@@ -270,6 +284,7 @@ fun FrankenTileNavigationShell(
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
                                 )
                             }
+                            Spacer(modifier = Modifier.navigationBarsPadding().padding(bottom = 8.dp))
                         }
                     },
                 ) {
@@ -318,7 +333,11 @@ private fun ShellHeaderBar(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .displayCutoutPadding()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
