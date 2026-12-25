@@ -123,10 +123,10 @@ class DefaultJobOrchestrator(
             val cp = updatedTiles[tile.id.value] ?: continue
             val taskId = cp.hordeTaskId
             if (taskId != null && cp.status in ACTIVE_REMOTE_STATUSES) {
-                when (record.mode) {
+                when (val mode = record.mode) {
                     is UpscaleModeConfig.Alchemist -> {
                         val partial = hordeClient.cancelInterrogation(taskId).getOrNull()
-                        val partialRef = partial?.let { extractAlchemistImage(it, record.mode, cp.override) }
+                        val partialRef = partial?.let { extractAlchemistImage(it, mode, cp.override) }
                         if (partialRef != null) {
                             val bytes = fetchResultBytes(partialRef).getOrNull()
                             if (bytes != null) {
