@@ -41,6 +41,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import net.hordeslop.frankentile.core.horde.HordeModelCompatibility
 import net.hordeslop.frankentile.core.imaging.DefaultSeamHeatmapRenderer
 import net.hordeslop.frankentile.core.model.AlchemistExtraForm
 import net.hordeslop.frankentile.core.model.AlchemistUpscaler
@@ -89,6 +90,7 @@ data class EditorUiState(
     val outputPreview: RawPixelImage? = null,
     val activeJobState: ActiveJobState = ActiveJobState(),
     val availableModels: List<HordeModelInfo> = emptyList(),
+    val isLoadingModels: Boolean = false,
     val dryRunEstimate: DryRunEstimate? = null,
     val isBusy: Boolean = false,
     val statusMessage: String? = null,
@@ -216,6 +218,7 @@ fun EditorScreen(
             ModeConfigCard(
                 job = job,
                 availableModels = state.availableModels,
+                isLoadingModels = state.isLoadingModels,
                 dryRunEstimate = state.dryRunEstimate,
                 onUpdateMode = { updatedMode ->
                     val nextConfig = job.plan.config.copy(scaleFactor = updatedMode.scaleFactor)
@@ -641,6 +644,7 @@ private fun TileInspectorCard(
 private fun ModeConfigCard(
     job: JobRecord,
     availableModels: List<HordeModelInfo>,
+    isLoadingModels: Boolean,
     dryRunEstimate: DryRunEstimate?,
     onUpdateMode: (UpscaleModeConfig) -> Unit,
     onEstimateCost: (UpscaleModeConfig.Img2Img) -> Unit,
@@ -707,37 +711,60 @@ private fun ModeConfigCard(
             is UpscaleModeConfig.Img2Img -> {
                 var prompt by remember(job.id, mode.prompt) { mutableStateOf(mode.prompt) }
                 var negPrompt by remember(job.id, mode.negativePrompt) { mutableStateOf(mode.negativePrompt) }
-                var modelName by remember(job.id, mode.model) { mutableStateOf(mode.model) }
                 var sharedSeed by remember(job.id, mode.sharedSeed) { mutableStateOf(mode.sharedSeed) }
                 var stepsText by remember(job.id, mode.steps) { mutableStateOf(mode.steps.toString()) }
                 var cfgText by remember(job.id, mode.cfgScale) { mutableStateOf(formatDecimal(mode.cfgScale.toDouble(), 1)) }
 
-                FtLabeledField(
-                    label = "Model",
-                    value = modelName,
-                    onValueChange = {
-                        modelName = it
-                        onUpdateMode(mode.copy(model = it.trim().ifEmpty { "stable_diffusion" }))
+                val selectedModelInfo = remember(availableModels, mode.model) {
+                    availableModels.firstOrNull { it.name == mode.model }
+                }
+
+                SearchableI2iModelDropdown(
+                    selectedModelName = mode.model,
+                    allModels = availableModels,
+                    isLoadingModels = isLoadingModels,
+                    onSelectModel = { picked ->
+                        val cleaned = picked.trim().ifEmpty { "stable_diffusion" }
+                        onUpdateMode(mode.copy(model = cleaned))
                     },
                 )
+
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    FtOutlinedButton(label = "Fetch Models", onClick = onFetchModels)
+                    FtOutlinedButton(
+                        label = if (isLoadingModels) "Loading Models…" else "Refresh Models",
+                        onClick = onFetchModels,
+                        enabled = !isLoadingModels,
+                    )
                     FtOutlinedButton(label = "Estimate Kudos", onClick = { onEstimateCost(mode) })
                 }
-                if (availableModels.isNotEmpty()) {
-                    FtOptionRow(
-                        label = "Active Models",
-                        options = availableModels.take(12),
-                        selected = availableModels.firstOrNull { it.name == modelName } ?: availableModels.first(),
-                        optionLabel = { "${it.name} (${it.workerCount}w)" },
-                        onSelect = {
-                            modelName = it.name
-                            onUpdateMode(mode.copy(model = it.name))
-                        },
+
+                if (selectedModelInfo != null && (!selectedModelInfo.supportsImg2Img || selectedModelInfo.inpaintingOnly)) {
+                    FtBanner(
+                        message = "'${selectedModelInfo.name}' does not support maskless img2img on AI Horde. Select an i2i-compatible model.",
+                        isError = true,
                     )
+                } else if (selectedModelInfo != null) {
+                    val reqSummary = HordeModelCompatibility.formatRequirementsSummary(selectedModelInfo.requirements)
+                    if (reqSummary != null) {
+                        Text(
+                            text = "Model restrictions: $reqSummary",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    val issues = HordeModelCompatibility.checkCompatibilityIssues(mode, selectedModelInfo)
+                    if (issues.isNotEmpty()) {
+                        FtBanner(message = issues.joinToString(" "))
+                        FtOutlinedButton(
+                            label = "Apply Model Limits",
+                            onClick = {
+                                onUpdateMode(HordeModelCompatibility.clampToModelRequirements(mode, selectedModelInfo))
+                            },
+                        )
+                    }
                 }
 
                 FtLabeledField(

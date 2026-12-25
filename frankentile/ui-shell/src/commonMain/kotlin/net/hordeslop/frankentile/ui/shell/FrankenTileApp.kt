@@ -28,6 +28,7 @@ import com.mohamedrejeb.calf.picker.FilePickerSelectionMode
 import com.mohamedrejeb.calf.picker.rememberFilePickerLauncher
 import kotlinx.coroutines.launch
 import net.hordeslop.frankentile.core.horde.HordeCallException
+import net.hordeslop.frankentile.core.horde.HordeModelCompatibility
 import net.hordeslop.frankentile.core.model.AppSettings
 import net.hordeslop.frankentile.core.model.DryRunEstimate
 import net.hordeslop.frankentile.core.model.ExportFormat
@@ -86,6 +87,7 @@ fun FrankenTileApp(
     var sourcePreview by remember { mutableStateOf<RawPixelImage?>(null) }
     var outputPreview by remember { mutableStateOf<RawPixelImage?>(null) }
     var availableModels by remember { mutableStateOf<List<HordeModelInfo>>(emptyList()) }
+    var isLoadingModels by remember { mutableStateOf(false) }
     var dryRunEstimate by remember { mutableStateOf<DryRunEstimate?>(null) }
 
     var editorBusy by remember { mutableStateOf(false) }
@@ -170,6 +172,39 @@ fun FrankenTileApp(
     fun readableError(t: Throwable): String {
         val hordeErr = (t as? HordeCallException)?.error
         return if (hordeErr != null) formatFrankenTileError(hordeErr) else (t.message ?: "Unexpected error.")
+    }
+
+    suspend fun loadImageModels(forceRefresh: Boolean) {
+        if (isLoadingModels) return
+        isLoadingModels = true
+        editorError = null
+        editorStatus = "Fetching i2i models from AI Horde & models.aihorde.net…"
+        try {
+            container.hordeClient.fetchImageModels(forceRefresh = forceRefresh)
+                .onSuccess { models ->
+                    availableModels = models
+                    val i2iCount = HordeModelCompatibility.filterImg2ImgSupported(models).size
+                    val hiddenCount = models.size - i2iCount
+                    editorStatus = if (hiddenCount > 0) {
+                        "Loaded $i2iCount i2i-compatible model(s) ($hiddenCount non-i2i hidden)."
+                    } else {
+                        "Loaded $i2iCount i2i-compatible model(s)."
+                    }
+                }
+                .onFailure { err ->
+                    editorError = readableError(err)
+                    editorStatus = null
+                }
+        } finally {
+            isLoadingModels = false
+        }
+    }
+
+    val isImg2ImgMode = activeJob?.mode is UpscaleModeConfig.Img2Img
+    LaunchedEffect(isImg2ImgMode) {
+        if (isImg2ImgMode && availableModels.isEmpty() && !isLoadingModels) {
+            loadImageModels(forceRefresh = false)
+        }
     }
 
     suspend fun refreshCacheBytes() {
@@ -297,6 +332,7 @@ fun FrankenTileApp(
                             outputPreview = outputPreview,
                             activeJobState = activeJobState,
                             availableModels = availableModels,
+                            isLoadingModels = isLoadingModels,
                             dryRunEstimate = dryRunEstimate,
                             isBusy = editorBusy,
                             statusMessage = editorStatus,
@@ -429,17 +465,7 @@ fun FrankenTileApp(
                         },
                         onFetchModels = {
                             scope.launch {
-                                editorError = null
-                                editorStatus = "Fetching active AI Horde models…"
-                                container.hordeClient.fetchImageModels(forceRefresh = true)
-                                    .onSuccess { models ->
-                                        availableModels = models
-                                        editorStatus = "Loaded ${models.size} active model(s)."
-                                    }
-                                    .onFailure { err ->
-                                        editorError = readableError(err)
-                                        editorStatus = null
-                                    }
+                                loadImageModels(forceRefresh = true)
                             }
                         },
                         onExportOutput = {
