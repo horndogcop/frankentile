@@ -184,7 +184,7 @@ gradle --configuration-cache :composeApp:compileKotlinIosSimulatorArm64 # macOS 
 
 ## Current Stage
 
-**Stage 4 — `:core-platform` Native `expect`/`actual` Bridges.** Implementation proceeds sequentially through Stages 5–6:
+**Stage 5 — `:core-orchestrator` + Compose UI Features/Shell.** Implementation proceeds sequentially through Stage 6:
 
 1. **Stage 1**: Scaffold, dual license, docs, CI, and compiling stubs *(no placeholder tests)*.
 2. **Stage 2**: `:core-model` invariants, `:core-imaging` math/stitcher/heatmap/synthetic sample + functional pipeline tests.
