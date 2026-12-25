@@ -163,7 +163,7 @@ fun EditorScreen(
     val failedTileError = remember(job.tiles) {
         job.tiles.values
             .firstOrNull { it.status == TileStatus.FAILED && !it.lastError.isNullOrBlank() }
-            ?.let { "${it.id.value}: ${it.lastError}" }
+            ?.let { "${it.tileId.value}: ${it.lastError}" }
     }
     val visibleErrorText = state.errorMessage
         ?: effectiveJobState.lastError?.let(::formatFrankenTileError)
