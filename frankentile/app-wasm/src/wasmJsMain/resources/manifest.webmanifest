@@ -3,6 +3,7 @@
   "short_name": "FrankenTile",
   "description": "100% client-side tiled image upscaler for AI Horde with feathered overlap blending.",
   "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#111316",
   "theme_color": "#2DD4BF",

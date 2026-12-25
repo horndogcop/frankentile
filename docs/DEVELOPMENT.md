@@ -178,7 +178,7 @@ Run Gradle from inside `frankentile/`:
 cd frankentile
 gradle --configuration-cache checkLicenseHeaders :core-model:jvmTest :core-platform:jvmTest :core-imaging:jvmTest :core-horde:jvmTest :core-persistence:jvmTest :core-orchestrator:jvmTest :app-desktop:compileKotlin
 gradle --configuration-cache :app-android:assembleDebug :app-android:lintDebug
-gradle --configuration-cache :app-wasm:wasmJsBrowserProductionWebpack
+gradle --configuration-cache :app-wasm:wasmJsBrowserDistribution
 gradle --configuration-cache :composeApp:compileKotlinIosSimulatorArm64 # macOS only, best-effort
 ```
 
