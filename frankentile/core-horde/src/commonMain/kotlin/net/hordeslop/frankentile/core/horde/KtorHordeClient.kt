@@ -245,7 +245,7 @@ class KtorHordeClient(
         height: Int,
         mode: UpscaleModeConfig.Img2Img,
     ): Result<DryRunEstimate> = runApiCall(pace = true) { baseUrl ->
-        validateI2iDimensions(width, height, mode.inlineUpscaleFactor)
+        validateI2iDimensions(width, height)
         val payload = buildI2iRequest(
             width = width,
             height = height,
@@ -342,7 +342,7 @@ class KtorHordeClient(
         trustedWorkers: Boolean,
         slowWorkers: Boolean,
     ): Result<HordeTaskId> = runApiCall(pace = true) { baseUrl ->
-        validateI2iDimensions(width, height, mode.inlineUpscaleFactor)
+        validateI2iDimensions(width, height)
         val normalized = normalizeRawBase64(rawBase64Image)
         if (normalized.isEmpty()) {
             throw HordeCallException(FrankenTileError.InvalidDimensions("Source image payload is empty."))
@@ -652,23 +652,21 @@ class KtorHordeClient(
         return DEFAULT_RATE_LIMIT_RETRY_MS
     }
 
-    private fun validateI2iDimensions(width: Int, height: Int, inlineUpscaleFactor: Int) {
-        if (width <= 0 || height <= 0) {
-            throw HordeCallException(FrankenTileError.InvalidDimensions("Tile dimensions must be positive."))
+    private fun validateI2iDimensions(outputWidth: Int, outputHeight: Int) {
+        if (outputWidth <= 0 || outputHeight <= 0) {
+            throw HordeCallException(FrankenTileError.InvalidDimensions("Output dimensions must be positive."))
         }
-        if (width > AppSettings.MAX_I2I_INPUT_DIMENSION || height > AppSettings.MAX_I2I_INPUT_DIMENSION) {
+        if (outputWidth % 64 != 0 || outputHeight % 64 != 0) {
             throw HordeCallException(
                 FrankenTileError.InvalidDimensions(
-                    "i2i tile input ${width}x${height} exceeds ${AppSettings.MAX_I2I_INPUT_DIMENSION}x${AppSettings.MAX_I2I_INPUT_DIMENSION}.",
+                    "i2i output ${outputWidth}x${outputHeight} must be multiples of 64.",
                 ),
             )
         }
-        val outW = width * inlineUpscaleFactor
-        val outH = height * inlineUpscaleFactor
-        if (outW > AppSettings.MAX_I2I_OUTPUT_DIMENSION || outH > AppSettings.MAX_I2I_OUTPUT_DIMENSION) {
+        if (outputWidth > AppSettings.MAX_I2I_OUTPUT_DIMENSION || outputHeight > AppSettings.MAX_I2I_OUTPUT_DIMENSION) {
             throw HordeCallException(
                 FrankenTileError.InvalidDimensions(
-                    "i2i output ${outW}x${outH} exceeds ${AppSettings.MAX_I2I_OUTPUT_DIMENSION}x${AppSettings.MAX_I2I_OUTPUT_DIMENSION}.",
+                    "i2i output ${outputWidth}x${outputHeight} exceeds ${AppSettings.MAX_I2I_OUTPUT_DIMENSION}x${AppSettings.MAX_I2I_OUTPUT_DIMENSION}.",
                 ),
             )
         }

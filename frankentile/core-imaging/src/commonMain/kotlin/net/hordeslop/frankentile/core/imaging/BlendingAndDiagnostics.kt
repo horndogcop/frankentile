@@ -13,6 +13,7 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 class DefaultFeatherMask : FeatherMask {
@@ -190,7 +191,7 @@ class DefaultStreamingStitcher(
         }
         val outputBytes = ByteArray(outW * outH * 4)
         val scale = plan.config.scaleFactor
-        val featherPx = min(plan.config.featherWidthPx, plan.config.overlap) * scale
+        val featherPx = (min(plan.config.featherWidthPx, plan.config.overlap) * scale).roundToInt()
         var hasAlpha = sourceReference?.hasAlpha == true
 
         // Keep only tiles intersecting the current row band so peak memory scales with one tile row.
@@ -302,18 +303,39 @@ class DefaultStreamingStitcher(
         return RawPixelImage(width = outW, height = outH, rgba = outputBytes, hasAlpha = hasAlpha)
     }
 
-    private fun cropAndAlignTile(raw: RawPixelImage, tile: TileRect, scale: Int): RawPixelImage {
-        val expectedPaddedW = tile.paddedWidth * scale
-        val expectedPaddedH = tile.paddedHeight * scale
-        val cropped = if (raw.width == expectedPaddedW && raw.height == expectedPaddedH &&
-            (tile.padLeft > 0 || tile.padTop > 0 || tile.padRight > 0 || tile.padBottom > 0)
-        ) {
+    private fun cropAndAlignTile(raw: RawPixelImage, tile: TileRect, scale: Double): RawPixelImage {
+        val expectedPaddedW = if (tile.requestWidth > 0) {
+            tile.requestWidth
+        } else {
+            (tile.paddedWidth * scale).roundToInt().coerceAtLeast(1)
+        }
+        val expectedPaddedH = if (tile.requestHeight > 0) {
+            tile.requestHeight
+        } else {
+            (tile.paddedHeight * scale).roundToInt().coerceAtLeast(1)
+        }
+        val hasPadding = tile.padLeft > 0 || tile.padTop > 0 || tile.padRight > 0 || tile.padBottom > 0
+
+        val cropped = if (raw.width == expectedPaddedW && raw.height == expectedPaddedH && hasPadding) {
+            val ratioX = raw.width.toDouble() / tile.paddedWidth.coerceAtLeast(1).toDouble()
+            val ratioY = raw.height.toDouble() / tile.paddedHeight.coerceAtLeast(1).toDouble()
+            val rawContentW = (tile.srcWidth * ratioX).roundToInt().coerceIn(1, raw.width)
+            val rawContentH = (tile.srcHeight * ratioY).roundToInt().coerceIn(1, raw.height)
+            // When AI Horde returns the requested output size directly (i2i), crop directly to target dimensions without resampling.
+            val directCropMatch = abs(rawContentW - tile.targetWidth) <= 1 &&
+                abs(rawContentH - tile.targetHeight) <= 1 &&
+                tile.targetWidth <= raw.width &&
+                tile.targetHeight <= raw.height
+            val cropW = if (directCropMatch) tile.targetWidth else rawContentW
+            val cropH = if (directCropMatch) tile.targetHeight else rawContentH
+            val cropX = (tile.padLeft * ratioX).roundToInt().coerceIn(0, (raw.width - cropW).coerceAtLeast(0))
+            val cropY = (tile.padTop * ratioY).roundToInt().coerceIn(0, (raw.height - cropH).coerceAtLeast(0))
             cropRegion(
                 source = raw,
-                x = tile.padLeft * scale,
-                y = tile.padTop * scale,
-                width = tile.targetWidth,
-                height = tile.targetHeight,
+                x = cropX,
+                y = cropY,
+                width = cropW,
+                height = cropH,
             )
         } else {
             raw

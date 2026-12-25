@@ -96,6 +96,7 @@ class JobOrchestratorFunctionalTest {
         var pollResults = mutableMapOf<String, List<InterrogationResult>>()
         var pollCursors = mutableMapOf<String, Int>()
         var submittedUpscalers = mutableListOf<AlchemistUpscaler>()
+        var submittedI2iSizes = mutableListOf<Pair<Int, Int>>()
         var activeGenerations = ActiveGenerations()
         var downloadBytesCount = 0
         private val imageMap = mutableMapOf<String, ByteArray>()
@@ -185,6 +186,7 @@ class JobOrchestratorFunctionalTest {
             slowWorkers: Boolean,
         ): Result<HordeTaskId> {
             submitCount++
+            submittedI2iSizes += width to height
             if (failNextSubmits > 0) {
                 failNextSubmits--
                 return Result.failure(HordeCallException(FrankenTileError.Network("transient 502")))
@@ -277,7 +279,7 @@ class JobOrchestratorFunctionalTest {
         val plan = DefaultTilePlanner().plan(
             sourceWidth = sourceW,
             sourceHeight = sourceH,
-            config = TileConfig(tileSize = tileSize, overlap = overlap, scaleFactor = 2),
+            config = TileConfig(tileSize = tileSize, overlap = overlap, scaleFactor = 2.0),
             mode = mode,
         )
         val sourceImg = SyntheticPixelFixtures.solidRgba(sourceW, sourceH, 40, 120, 200)
@@ -392,7 +394,7 @@ class JobOrchestratorFunctionalTest {
             TileConfig(
                 tileSize = 128,
                 overlap = 0,
-                scaleFactor = 2,
+                scaleFactor = 2.0,
                 featherCurve = FeatherCurve.LINEAR,
                 colorMatchMode = ColorMatchMode.NONE,
             ),
@@ -492,5 +494,31 @@ class JobOrchestratorFunctionalTest {
         assertEquals(JobStatus.COMPLETED, fixedJob.status)
         assertEquals(TileStatus.BLENDED, fixedJob.tiles[tileId.value]?.status)
         assertEquals(null, fixedJob.tiles[tileId.value]?.lastError)
+    }
+
+    @Test
+    fun fractionalImg2ImgSubmitsDesiredOutputDimensionsDirectly() = runTest {
+        val h = setupHarness(sourceW = 512, sourceH = 512, tileSize = 512, overlap = 0)
+        val initial = h.repo.getById(h.jobId)!!
+        val mode = UpscaleModeConfig.Img2Img(
+            model = "DreamShaper XL",
+            prompt = "crisp architectural detail",
+            inlineUpscaleFactor = 1.5,
+        )
+        val plan = DefaultTilePlanner().plan(
+            sourceWidth = 512,
+            sourceHeight = 512,
+            config = TileConfig(tileSize = 512, overlap = 0, scaleFactor = mode.scaleFactor),
+            mode = mode,
+        )
+        h.repo.upsert(initial.copy(mode = mode, plan = plan))
+
+        h.orch.startJob(h.jobId)
+
+        assertEquals(listOf(768 to 768), h.horde.submittedI2iSizes)
+        val completed = h.repo.getById(h.jobId)!!
+        assertEquals(JobStatus.COMPLETED, completed.status)
+        assertEquals(768, completed.plan.outputWidth)
+        assertEquals(768, completed.plan.outputHeight)
     }
 }

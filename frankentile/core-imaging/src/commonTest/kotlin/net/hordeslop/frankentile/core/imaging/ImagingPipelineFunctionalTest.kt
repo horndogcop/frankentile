@@ -41,7 +41,7 @@ class ImagingPipelineFunctionalTest {
         val config = TileConfig(
             tileSize = 64,
             overlap = 16,
-            scaleFactor = 2,
+            scaleFactor = 2.0,
             edgePaddingMode = EdgePaddingMode.MIRROR_REFLECT,
             featherCurve = FeatherCurve.COSINE,
             featherWidthPx = 16,
@@ -81,22 +81,23 @@ class ImagingPipelineFunctionalTest {
 
     @Test
     fun i2iPipeline_enforcesModeLimitsAndCorrectsDriftedTilesAgainstSource() = runTest {
-        val i2i4x = UpscaleModeConfig.Img2Img(inlineUpscaleFactor = 4)
+        val i2i4x = UpscaleModeConfig.Img2Img(inlineUpscaleFactor = 4.0)
         assertFailsWith<IllegalArgumentException> {
             planner.plan(
                 sourceWidth = 2048,
                 sourceHeight = 2048,
-                config = TileConfig(tileSize = 2048, overlap = 0, scaleFactor = 4),
+                config = TileConfig(tileSize = 2048, overlap = 0, scaleFactor = 4.0),
                 mode = i2i4x,
             )
         }
         val accepted4x = planner.plan(
             sourceWidth = 1024,
             sourceHeight = 1024,
-            config = TileConfig(tileSize = 1024, overlap = 0, scaleFactor = 4),
+            config = TileConfig(tileSize = 1024, overlap = 0, scaleFactor = 4.0),
             mode = i2i4x,
         )
         assertEquals(4096, accepted4x.outputWidth)
+        assertEquals(4096, accepted4x.tiles.single().requestWidth)
 
         // Build a uniform flat source and simulate brightness drift per tile.
         val source = RawPixelImage(
@@ -115,11 +116,11 @@ class ImagingPipelineFunctionalTest {
         val config = TileConfig(
             tileSize = 64,
             overlap = 16,
-            scaleFactor = 1,
+            scaleFactor = 1.0,
             colorMatchMode = ColorMatchMode.LINEAR_GAIN_OFFSET,
             colorMatchClamp = 0.35f,
         )
-        val plan = planner.plan(source.width, source.height, config, UpscaleModeConfig.Img2Img(inlineUpscaleFactor = 1))
+        val plan = planner.plan(source.width, source.height, config, UpscaleModeConfig.Img2Img(inlineUpscaleFactor = 1.0))
 
         val driftedProvider: suspend (net.hordeslop.frankentile.core.model.TileRect) -> RawPixelImage = { tile ->
             val extracted = padder.extractAndPad(source, tile, config.edgePaddingMode)
@@ -173,8 +174,8 @@ class ImagingPipelineFunctionalTest {
         val plan = planner.plan(
             width,
             height,
-            TileConfig(tileSize = 128, overlap = 0, scaleFactor = 1),
-            UpscaleModeConfig.Img2Img(inlineUpscaleFactor = 1),
+            TileConfig(tileSize = 128, overlap = 0, scaleFactor = 1.0),
+            UpscaleModeConfig.Img2Img(inlineUpscaleFactor = 1.0),
         )
         val tile = plan.tiles.single()
         assertEquals(128, tile.paddedWidth)
@@ -197,8 +198,8 @@ class ImagingPipelineFunctionalTest {
         val plan = planner.plan(
             sourceWidth = 100,
             sourceHeight = 100,
-            config = TileConfig(tileSize = 64, overlap = 16, scaleFactor = 1),
-            mode = UpscaleModeConfig.Img2Img(inlineUpscaleFactor = 1),
+            config = TileConfig(tileSize = 64, overlap = 16, scaleFactor = 1.0),
+            mode = UpscaleModeConfig.Img2Img(inlineUpscaleFactor = 1.0),
         )
         val map = heatmap.render(plan)
         val interior = PixelAssertions.pixelAt(map, 10, 10)
@@ -258,7 +259,7 @@ class ImagingPipelineFunctionalTest {
             planner.plan(
                 sourceWidth = 3136,
                 sourceHeight = 3136,
-                config = TileConfig(tileSize = 3136, overlap = 0, scaleFactor = 4),
+                config = TileConfig(tileSize = 3136, overlap = 0, scaleFactor = 4.0),
                 mode = UpscaleModeConfig.Alchemist(),
             )
         }
@@ -269,7 +270,7 @@ class ImagingPipelineFunctionalTest {
         val samplePlan = planner.plan(
             sourceWidth = 640,
             sourceHeight = 480,
-            config = TileConfig(tileSize = 512, overlap = 64, scaleFactor = 4),
+            config = TileConfig(tileSize = 512, overlap = 64, scaleFactor = 4.0),
             mode = UpscaleModeConfig.Alchemist(),
         )
         assertEquals(2, samplePlan.cols)
@@ -286,7 +287,7 @@ class ImagingPipelineFunctionalTest {
         val gridPlan = planner.plan(
             sourceWidth = 1000,
             sourceHeight = 750,
-            config = TileConfig(tileSize = 512, overlap = 64, scaleFactor = 4),
+            config = TileConfig(tileSize = 512, overlap = 64, scaleFactor = 4.0),
             mode = UpscaleModeConfig.Alchemist(),
         )
         val widths = gridPlan.tiles.map { it.srcWidth }
@@ -320,7 +321,7 @@ class ImagingPipelineFunctionalTest {
         val config = TileConfig(
             tileSize = 128,
             overlap = 32,
-            scaleFactor = 4,
+            scaleFactor = 4.0,
             edgePaddingMode = EdgePaddingMode.MIRROR_REFLECT,
             featherCurve = FeatherCurve.COSINE,
             featherWidthPx = 32,
@@ -358,5 +359,115 @@ class ImagingPipelineFunctionalTest {
             meanDelta < 4.5,
             "Large row-band stitched output should stay close to direct 4x resize, got meanDelta=$meanDelta",
         )
+    }
+
+    @Test
+    fun fractionalImg2ImgScaling_requestsExactOutputMultiplesOf64AndStitchesWithoutPostResampling() = runTest {
+        assertFailsWith<IllegalArgumentException> {
+            UpscaleModeConfig.Img2Img(inlineUpscaleFactor = 0.1)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            UpscaleModeConfig.Img2Img(inlineUpscaleFactor = 5.0)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            UpscaleModeConfig.Img2Img(inlineUpscaleFactor = Double.NaN)
+        }
+
+        val source = sampleGenerator.generate(width = 200, height = 150)
+        val mode = UpscaleModeConfig.Img2Img(inlineUpscaleFactor = 1.5)
+        val config = TileConfig(
+            tileSize = 128,
+            overlap = 32,
+            scaleFactor = 1.5,
+            edgePaddingMode = EdgePaddingMode.MIRROR_REFLECT,
+            featherCurve = FeatherCurve.COSINE,
+            featherWidthPx = 32,
+            colorMatchMode = ColorMatchMode.LINEAR_GAIN_OFFSET,
+        )
+        val plan = planner.plan(source.width, source.height, config, mode)
+        assertEquals(300, plan.outputWidth)
+        assertEquals(225, plan.outputHeight)
+        assertEquals(2, plan.cols)
+        assertEquals(2, plan.rows)
+        plan.tiles.forEach { rect ->
+            assertEquals(0, rect.requestWidth % 64, "i2i requestWidth must be multiple of 64: $rect")
+            assertEquals(0, rect.requestHeight % 64, "i2i requestHeight must be multiple of 64: $rect")
+            assertTrue(rect.requestWidth >= rect.targetWidth)
+            assertTrue(rect.requestHeight >= rect.targetHeight)
+        }
+
+        // Verify exact fractional scaling with zero padding (512 * 1.5 = 768) requests exact 768x768.
+        val exactPlan = planner.plan(512, 512, TileConfig(tileSize = 512, overlap = 0, scaleFactor = 1.5), mode)
+        val exactTile = exactPlan.tiles.single()
+        assertEquals(768, exactTile.targetWidth)
+        assertEquals(768, exactTile.requestWidth)
+        assertEquals(0, exactTile.padRight)
+        assertEquals(0, exactTile.padBottom)
+
+        // Track stitcher resizer calls: only color matching may resize reference; tile crop itself must NOT resize.
+        val tileResizeCalls = mutableListOf<Pair<Int, Int>>()
+        val countingResizer = object : ImageResizer {
+            override fun resize(source: RawPixelImage, targetWidth: Int, targetHeight: Int): RawPixelImage {
+                tileResizeCalls += targetWidth to targetHeight
+                return resizer.resize(source, targetWidth, targetHeight)
+            }
+        }
+        val stitcher = DefaultStreamingStitcher(
+            colorMatcher = DefaultColorMatcher(resizer = resizer),
+            resizer = countingResizer,
+            bandHeightPx = 64,
+        )
+        val stitched = stitcher.stitch(
+            plan = plan,
+            sourceReference = source,
+            tileProvider = { tile ->
+                val padded = padder.extractAndPad(source, tile, config.edgePaddingMode)
+                resizer.resize(padded, tile.requestWidth, tile.requestHeight)
+            },
+        )
+        assertEquals(300, stitched.width)
+        assertEquals(225, stitched.height)
+        assertTrue(
+            tileResizeCalls.isEmpty(),
+            "Direct i2i outputs matching requestWidth/requestHeight must not be resampled after completion: $tileResizeCalls",
+        )
+
+        val directUpscale = resizer.resize(source, 300, 225)
+        val meanDelta = PixelAssertions.meanAbsoluteDelta(stitched, directUpscale)
+        assertTrue(meanDelta < 4.5, "Fractional 1.5x stitched output should match direct resize, got $meanDelta")
+
+        // Also confirm downscaling (0.5x) works cleanly end-to-end.
+        val downMode = UpscaleModeConfig.Img2Img(inlineUpscaleFactor = 0.5)
+        val downPlan = planner.plan(512, 512, TileConfig(tileSize = 512, overlap = 0, scaleFactor = 0.5), downMode)
+        assertEquals(256, downPlan.outputWidth)
+        assertEquals(256, downPlan.tiles.single().requestWidth)
+        assertEquals(0, downPlan.tiles.single().padRight)
+    }
+
+    @Test
+    fun fractionalAlchemistScaling_keepsNativeRequestSizeAndResizesAfterUnpaddedCrop() = runTest {
+        val source = sampleGenerator.generate(width = 100, height = 100)
+        val mode = UpscaleModeConfig.Alchemist(
+            upscaler = AlchemistUpscaler.REAL_ESRGAN_X4_PLUS,
+            targetScaleFactor = 2.5,
+        )
+        val config = TileConfig(tileSize = 128, overlap = 0, scaleFactor = 2.5, colorMatchMode = ColorMatchMode.NONE)
+        val plan = planner.plan(source.width, source.height, config, mode)
+        val tile = plan.tiles.single()
+        assertEquals(250, plan.outputWidth)
+        assertEquals(250, plan.outputHeight)
+        assertEquals(512, tile.requestWidth)
+        assertEquals(512, tile.requestHeight)
+
+        val stitched = DefaultStreamingStitcher().stitch(
+            plan = plan,
+            sourceReference = source,
+            tileProvider = { rect ->
+                val padded = padder.extractAndPad(source, rect, config.edgePaddingMode)
+                resizer.resize(padded, padded.width * 4, padded.height * 4)
+            },
+        )
+        assertEquals(250, stitched.width)
+        assertEquals(250, stitched.height)
     }
 }

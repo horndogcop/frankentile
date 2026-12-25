@@ -99,6 +99,11 @@ fun formatDecimal(value: Double, decimals: Int = 2): String {
 
 fun formatFrankenTileError(error: FrankenTileError): String = error.toReadableMessage()
 
+fun formatScaleFactor(scale: Double): String {
+    val trimmed = formatDecimal(scale, 3).trimEnd('0').trimEnd('.')
+    return "${trimmed}×"
+}
+
 fun NavigationLayoutMode.displayLabel(): String = when (this) {
     NavigationLayoutMode.ADAPTIVE -> "Adaptive"
     NavigationLayoutMode.TOP_TABS -> "Top Tabs"

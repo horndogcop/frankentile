@@ -68,7 +68,8 @@ data class GenerationImageResult(
  * - Alchemist & i2i source_image accept raw base64 ONLY (no data:image/...;base64, prefix).
  * - Alchemist caps: 3072x3072 px, 255 512x512 tiles, waiting queue cap concurrency * 10.
  * - Server re-encodes uploaded source images to R2 WebP q=50.
- * - i2i caps: max 2048x2048 input per tile, max 4096x4096 output after inline post_processing.
+ * - i2i caps: max 2048x2048 input per tile, max 4096x4096 output.
+ * - estimateI2iCost / submitImg2Img width & height specify the desired output size (multiples of 64).
  */
 interface HordeClient {
     val rateLimitState: StateFlow<RateLimitState>
