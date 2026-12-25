@@ -123,13 +123,21 @@ private fun jsEncodeRgba(
             canvas.height = height;
             const ctx = canvas.getContext('2d');
             ctx.putImageData(new ImageData(rgba, width, height), 0, 0);
-            const dataUrl = canvas.toDataURL(mimeType, quality);
-            const idx = dataUrl.indexOf(',');
-            if (idx < 0) {
-                onErr('Canvas toDataURL returned invalid output');
-                return;
-            }
-            onOk(dataUrl.substring(idx + 1));
+            canvas.toBlob(blob => {
+                if (!blob) {
+                    onErr('Canvas toBlob returned null');
+                    return;
+                }
+                blob.arrayBuffer().then(buf => {
+                    const bytes = new Uint8Array(buf);
+                    let str = '';
+                    const chunk = 0x8000;
+                    for (let i = 0; i < bytes.length; i += chunk) {
+                        str += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+                    }
+                    onOk(btoa(str));
+                }).catch(err => onErr(String(err && err.message ? err.message : err)));
+            }, mimeType, quality);
         } catch (err) {
             onErr(String(err && err.message ? err.message : err));
         }

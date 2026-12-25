@@ -157,25 +157,54 @@ object FrankenTileBase64 {
     }
 
     fun decode(input: String): ByteArray {
-        val clean = input.filter { it != '\n' && it != '\r' && it != ' ' && it != '\t' }
-        if (clean.isEmpty()) return ByteArray(0)
-        val out = ArrayList<Byte>((clean.length / 4) * 3)
+        val len = input.length
+        if (len == 0) return ByteArray(0)
+
+        var validChars = 0
+        var padCount = 0
+        var idx = 0
+        while (idx < len) {
+            val ch = input[idx]
+            if (ch != '\n' && ch != '\r' && ch != ' ' && ch != '\t') {
+                validChars++
+                if (ch == '=') padCount++
+            }
+            idx++
+        }
+        val quadCount = validChars / 4
+        if (quadCount == 0) return ByteArray(0)
+
+        val maxOut = (quadCount * 3 - padCount.coerceAtMost(2)).coerceAtLeast(0)
+        val out = ByteArray(maxOut)
+        var outPos = 0
         var i = 0
-        while (i + 3 < clean.length) {
-            val v0 = b64Val(clean[i])
-            val v1 = b64Val(clean[i + 1])
-            val c2 = clean[i + 2]
-            val c3 = clean[i + 3]
+
+        fun nextNonWs(): Char {
+            while (i < len) {
+                val c = input[i++]
+                if (c != '\n' && c != '\r' && c != ' ' && c != '\t') return c
+            }
+            return '\u0000'
+        }
+
+        var q = 0
+        while (q < quadCount) {
+            val c0 = nextNonWs()
+            val c1 = nextNonWs()
+            val c2 = nextNonWs()
+            val c3 = nextNonWs()
+            val v0 = b64Val(c0)
+            val v1 = b64Val(c1)
             val v2 = if (c2 == '=') 0 else b64Val(c2)
             val v3 = if (c3 == '=') 0 else b64Val(c3)
             if (v0 < 0 || v1 < 0 || v2 < 0 || v3 < 0) break
             val triple = (v0 shl 18) or (v1 shl 12) or (v2 shl 6) or v3
-            out.add(((triple ushr 16) and 0xFF).toByte())
-            if (c2 != '=') out.add(((triple ushr 8) and 0xFF).toByte())
-            if (c3 != '=') out.add((triple and 0xFF).toByte())
-            i += 4
+            if (outPos < out.size) out[outPos++] = ((triple ushr 16) and 0xFF).toByte()
+            if (c2 != '=' && outPos < out.size) out[outPos++] = ((triple ushr 8) and 0xFF).toByte()
+            if (c3 != '=' && outPos < out.size) out[outPos++] = (triple and 0xFF).toByte()
+            q++
         }
-        return ByteArray(out.size) { out[it] }
+        return if (outPos == out.size) out else out.copyOf(outPos)
     }
 
     private fun b64Val(ch: Char): Int = when (ch) {
