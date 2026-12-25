@@ -880,7 +880,7 @@ private fun ModeConfigCard(
                 )
                 if (prompt.isBlank()) {
                     Text(
-                        text = "Prompt is required by AI Horde img2img endpoints.",
+                        text = "Leaving prompt blank submits '###' so AI Horde workers preserve image details without prompt guidance.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -892,6 +892,7 @@ private fun ModeConfigCard(
                         negPrompt = it
                         onUpdateMode(mode.copy(negativePrompt = it))
                     },
+                    placeholder = "blur, haze, low quality (appended after '###')",
                     singleLine = false,
                 )
 
