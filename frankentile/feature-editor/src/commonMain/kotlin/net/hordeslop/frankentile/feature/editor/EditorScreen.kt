@@ -319,20 +319,42 @@ private fun EditorEmptyState(
                 title = "Open an image to start",
                 subtitle = "Images stay 100% client-side until you explicitly start an AI Horde upscale.",
             )
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                FtButton(
-                    label = "Pick Image",
-                    onClick = onPickImage,
-                    enabled = !isBusy,
-                )
-                FtOutlinedButton(
-                    label = "Load Synthetic Sample",
-                    onClick = onLoadSyntheticSample,
-                    enabled = !isBusy,
-                )
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                if (maxWidth < 420.dp) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FtButton(
+                            label = "Pick Image",
+                            onClick = onPickImage,
+                            enabled = !isBusy,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        FtOutlinedButton(
+                            label = "Load Synthetic Sample",
+                            onClick = onLoadSyntheticSample,
+                            enabled = !isBusy,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        FtButton(
+                            label = "Pick Image",
+                            onClick = onPickImage,
+                            enabled = !isBusy,
+                        )
+                        FtOutlinedButton(
+                            label = "Load Synthetic Sample",
+                            onClick = onLoadSyntheticSample,
+                            enabled = !isBusy,
+                        )
+                    }
+                }
             }
             Text(
                 text = "The synthetic sample generates a 640×480 test grid with gradients, diagonal hairlines, and an alpha cutout ring so you can inspect tiling, seam heatmaps, and offline re-stitching without an API key.",

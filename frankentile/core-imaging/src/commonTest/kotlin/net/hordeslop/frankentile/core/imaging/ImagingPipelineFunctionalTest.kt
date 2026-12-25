@@ -313,4 +313,50 @@ class ImagingPipelineFunctionalTest {
             }
         }
     }
+
+    @Test
+    fun rowBandStress_largeMultiBandGrid_fetchesEachTileOnceAndMaintainsSmoothSeams() = runTest {
+        val source = sampleGenerator.generate(width = 400, height = 300)
+        val config = TileConfig(
+            tileSize = 128,
+            overlap = 32,
+            scaleFactor = 4,
+            edgePaddingMode = EdgePaddingMode.MIRROR_REFLECT,
+            featherCurve = FeatherCurve.COSINE,
+            featherWidthPx = 32,
+            colorMatchMode = ColorMatchMode.LINEAR_GAIN_OFFSET,
+        )
+        val mode = UpscaleModeConfig.Alchemist(upscaler = AlchemistUpscaler.REAL_ESRGAN_X4_PLUS)
+        val plan = planner.plan(source.width, source.height, config, mode)
+        assertEquals(1600, plan.outputWidth)
+        assertEquals(1200, plan.outputHeight)
+        assertEquals(12, plan.totalTiles)
+
+        val fetchCounts = LinkedHashMap<String, Int>()
+        val stitcher = DefaultStreamingStitcher(bandHeightPx = 100)
+        val stitched = stitcher.stitch(
+            plan = plan,
+            sourceReference = source,
+            tileProvider = { tile ->
+                fetchCounts[tile.id.value] = (fetchCounts[tile.id.value] ?: 0) + 1
+                val padded = padder.extractAndPad(source, tile, config.edgePaddingMode)
+                resizer.resize(padded, padded.width * 4, padded.height * 4)
+            },
+        )
+
+        assertEquals(1600, stitched.width)
+        assertEquals(1200, stitched.height)
+        assertEquals(12, fetchCounts.size)
+        assertTrue(
+            fetchCounts.values.all { it == 1 },
+            "Each tile must be decoded strictly once across 12 horizontal bands: $fetchCounts",
+        )
+
+        val directUpscale = resizer.resize(source, 1600, 1200)
+        val meanDelta = PixelAssertions.meanAbsoluteDelta(stitched, directUpscale)
+        assertTrue(
+            meanDelta < 4.5,
+            "Large row-band stitched output should stay close to direct 4x resize, got meanDelta=$meanDelta",
+        )
+    }
 }

@@ -184,6 +184,10 @@ class DefaultStreamingStitcher(
     ): RawPixelImage {
         val outW = plan.outputWidth
         val outH = plan.outputHeight
+        val totalPixels = outW.toLong() * outH.toLong()
+        require(outW > 0 && outH > 0 && totalPixels <= Int.MAX_VALUE / 4L) {
+            "Output canvas ${outW}x${outH} exceeds supported RGBA ByteArray buffer limit."
+        }
         val outputBytes = ByteArray(outW * outH * 4)
         val scale = plan.config.scaleFactor
         val featherPx = min(plan.config.featherWidthPx, plan.config.overlap) * scale
@@ -323,6 +327,9 @@ class DefaultStreamingStitcher(
     }
 
     private fun cropRegion(source: RawPixelImage, x: Int, y: Int, width: Int, height: Int): RawPixelImage {
+        require(width > 0 && height > 0 && source.width > 0 && source.height > 0) {
+            "Crop source (${source.width}x${source.height}) and region (${width}x${height}) must be positive."
+        }
         val out = ByteArray(width * height * 4)
         for (row in 0 until height) {
             val srcY = (y + row).coerceIn(0, source.height - 1)
