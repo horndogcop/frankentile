@@ -567,7 +567,8 @@ class KtorHordeClient(
 
     private fun recordRateLimitHeaders(response: HttpResponse) {
         val limit = response.headers["X-RateLimit-Limit"]?.toIntOrNull()
-        val remaining = response.headers["X-RateLimit-Remaining"]?.toIntOrNull()
+        val headerRemaining = response.headers["X-RateLimit-Remaining"]?.toIntOrNull()
+        val remaining = if (response.status == HttpStatusCode.TooManyRequests) 0 else headerRemaining
         val resetEpochSeconds = response.headers["X-RateLimit-Reset"]?.toLongOrNull()
         val retryAfterSeconds = response.headers[HttpHeaders.RetryAfter]?.toLongOrNull()
         if (limit != null || remaining != null || resetEpochSeconds != null || retryAfterSeconds != null) {

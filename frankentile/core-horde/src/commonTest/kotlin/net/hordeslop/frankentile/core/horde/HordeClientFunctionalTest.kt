@@ -291,7 +291,7 @@ class HordeClientFunctionalTest {
     }
 
     @Test
-    fun rateLimitPacerHonorsEpochResetAndRetryAfterOnHttp200AndCachesModels() = runTest {
+    fun rateLimitPacerHonorsEpochResetAndRetryAfterWhenExhaustedOr429AndCachesModels() = runTest {
         val clock = FakeClock(currentEpochMillis = 1_000_000L)
         val delays = mutableListOf<Long>()
         var modelFetches = 0
@@ -308,7 +308,7 @@ class HordeClientFunctionalTest {
                             mapOf(
                                 "X-RateLimit-Limit" to "10",
                                 "X-RateLimit-Remaining" to "9",
-                                HttpHeaders.RetryAfter to "4",
+                                HttpHeaders.RetryAfter to "60",
                             ),
                         ),
                     )
@@ -337,23 +337,23 @@ class HordeClientFunctionalTest {
         assertEquals(120.5, quota.kudos)
         assertEquals(4, quota.concurrency)
         assertEquals(listOf("a"), quota.activeGenerations.image)
-        assertEquals(4L, client.rateLimitState.value.retryAfterSeconds)
+        assertEquals(60L, client.rateLimitState.value.retryAfterSeconds)
 
-        // First model fetch must wait 4000ms due to Retry-After on the preceding HTTP 200 OK.
+        // HTTP 200 with remaining=9 must NOT stall for Flask-Limiter's 60s window-reset Retry-After header.
         val models = client.fetchImageModels().getOrThrow()
-        assertEquals(listOf(4_000L), delays)
+        assertEquals(emptyList(), delays)
         assertEquals(listOf("ModelA", "ModelB"), models.map { it.name })
         assertEquals(1, modelFetches)
 
         // Second fetch within TTL serves cache without hitting network or pacer.
         assertEquals(models, client.fetchImageModels().getOrThrow())
         assertEquals(1, modelFetches)
-        assertEquals(listOf(4_000L), delays)
+        assertEquals(emptyList(), delays)
 
-        // Force refresh must wait until X-RateLimit-Reset epoch (1_010_000 - 1_004_000 = 6_000ms).
+        // Force refresh after remaining=0 MUST wait until X-RateLimit-Reset epoch (1_010_000 - 1_000_000 = 10_000ms).
         client.fetchImageModels(forceRefresh = true).getOrThrow()
         assertEquals(2, modelFetches)
-        assertEquals(listOf(4_000L, 6_000L), delays)
+        assertEquals(listOf(10_000L), delays)
     }
 
     private data class ErrorMappingCase(

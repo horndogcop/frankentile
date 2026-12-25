@@ -158,10 +158,11 @@ class DefaultRateLimitPacer(
         )
 
         var requiredUntil = nextAllowedEpochMs
-        if (retryAfterSeconds != null && retryAfterSeconds > 0L) {
+        val isExhausted = remaining != null && remaining <= 0
+        if (isExhausted && retryAfterSeconds != null && retryAfterSeconds > 0L) {
             requiredUntil = max(requiredUntil, now + retryAfterSeconds * 1_000L)
         }
-        if (remaining == 0 && resetEpochSeconds != null) {
+        if (isExhausted && resetEpochSeconds != null) {
             requiredUntil = max(requiredUntil, resetEpochSeconds * 1_000L)
         }
         nextAllowedEpochMs = requiredUntil
