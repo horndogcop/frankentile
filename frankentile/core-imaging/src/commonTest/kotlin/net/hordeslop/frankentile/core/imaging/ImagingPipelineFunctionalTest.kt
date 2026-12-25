@@ -263,4 +263,54 @@ class ImagingPipelineFunctionalTest {
             )
         }
     }
+
+    @Test
+    fun tilePlanner_producesEvenlySizedTilesWithEqualOverlap() {
+        val samplePlan = planner.plan(
+            sourceWidth = 640,
+            sourceHeight = 480,
+            config = TileConfig(tileSize = 512, overlap = 64, scaleFactor = 4),
+            mode = UpscaleModeConfig.Alchemist(),
+        )
+        assertEquals(2, samplePlan.cols)
+        assertEquals(1, samplePlan.rows)
+        val left = samplePlan.tiles[0]
+        val right = samplePlan.tiles[1]
+        assertEquals(352, left.srcWidth)
+        assertEquals(352, right.srcWidth)
+        assertEquals(480, left.srcHeight)
+        assertEquals(480, right.srcHeight)
+        assertEquals(64, (left.srcX + left.srcWidth) - right.srcX, "Overlap must equal configured 64 px")
+        assertEquals(640, right.srcX + right.srcWidth)
+
+        val gridPlan = planner.plan(
+            sourceWidth = 1000,
+            sourceHeight = 750,
+            config = TileConfig(tileSize = 512, overlap = 64, scaleFactor = 4),
+            mode = UpscaleModeConfig.Alchemist(),
+        )
+        val widths = gridPlan.tiles.map { it.srcWidth }
+        val heights = gridPlan.tiles.map { it.srcHeight }
+        assertTrue(widths.max() - widths.min() <= 1, "Tile widths should differ by at most 1 px: $widths")
+        assertTrue(heights.max() - heights.min() <= 1, "Tile heights should differ by at most 1 px: $heights")
+        assertTrue(widths.all { it <= 512 } && heights.all { it <= 512 })
+        for (row in 0 until gridPlan.rows) {
+            val rowTiles = gridPlan.tiles.filter { it.row == row }.sortedBy { it.col }
+            assertEquals(0, rowTiles.first().srcX)
+            assertEquals(1000, rowTiles.last().srcX + rowTiles.last().srcWidth)
+            for (c in 0 until rowTiles.lastIndex) {
+                val overlapX = (rowTiles[c].srcX + rowTiles[c].srcWidth) - rowTiles[c + 1].srcX
+                assertEquals(64, overlapX)
+            }
+        }
+        for (col in 0 until gridPlan.cols) {
+            val colTiles = gridPlan.tiles.filter { it.col == col }.sortedBy { it.row }
+            assertEquals(0, colTiles.first().srcY)
+            assertEquals(750, colTiles.last().srcY + colTiles.last().srcHeight)
+            for (r in 0 until colTiles.lastIndex) {
+                val overlapY = (colTiles[r].srcY + colTiles[r].srcHeight) - colTiles[r + 1].srcY
+                assertEquals(64, overlapY)
+            }
+        }
+    }
 }

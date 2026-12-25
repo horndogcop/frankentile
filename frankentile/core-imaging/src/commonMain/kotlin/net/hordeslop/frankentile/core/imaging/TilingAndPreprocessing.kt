@@ -31,43 +31,42 @@ class DefaultTilePlanner : TilePlanner {
         val scale = mode.scaleFactor
         validateModeLimits(config.tileSize, scale, mode)
 
-        val stride = config.stride
-        val cols = axisTileCount(sourceWidth, config.tileSize, stride)
-        val rows = axisTileCount(sourceHeight, config.tileSize, stride)
+        val xSpans = partitionAxis(sourceWidth, config.tileSize, config.overlap)
+        val ySpans = partitionAxis(sourceHeight, config.tileSize, config.overlap)
+        val cols = xSpans.size
+        val rows = ySpans.size
 
         val outputWidth = sourceWidth * scale
         val outputHeight = sourceHeight * scale
 
         val tiles = ArrayList<TileRect>(cols * rows)
         for (row in 0 until rows) {
-            val srcY = tileStart(row, stride, sourceHeight, config.tileSize)
-            val srcH = min(config.tileSize, sourceHeight - srcY)
-            val paddedH = PixelOps.ceilToMultiple(srcH, MULTIPLE_OF_64).coerceAtLeast(MULTIPLE_OF_64)
-            val padBottom = (paddedH - srcH).coerceAtLeast(0)
+            val ySpan = ySpans[row]
+            val paddedH = PixelOps.ceilToMultiple(ySpan.size, MULTIPLE_OF_64).coerceAtLeast(MULTIPLE_OF_64)
+            val padBottom = (paddedH - ySpan.size).coerceAtLeast(0)
 
             for (col in 0 until cols) {
-                val srcX = tileStart(col, stride, sourceWidth, config.tileSize)
-                val srcW = min(config.tileSize, sourceWidth - srcX)
-                val paddedW = PixelOps.ceilToMultiple(srcW, MULTIPLE_OF_64).coerceAtLeast(MULTIPLE_OF_64)
-                val padRight = (paddedW - srcW).coerceAtLeast(0)
+                val xSpan = xSpans[col]
+                val paddedW = PixelOps.ceilToMultiple(xSpan.size, MULTIPLE_OF_64).coerceAtLeast(MULTIPLE_OF_64)
+                val padRight = (paddedW - xSpan.size).coerceAtLeast(0)
 
                 tiles.add(
                     TileRect(
                         id = TileId("r${row}_c$col"),
                         col = col,
                         row = row,
-                        srcX = srcX,
-                        srcY = srcY,
-                        srcWidth = srcW,
-                        srcHeight = srcH,
+                        srcX = xSpan.start,
+                        srcY = ySpan.start,
+                        srcWidth = xSpan.size,
+                        srcHeight = ySpan.size,
                         padLeft = 0,
                         padTop = 0,
                         padRight = padRight,
                         padBottom = padBottom,
-                        targetX = srcX * scale,
-                        targetY = srcY * scale,
-                        targetWidth = srcW * scale,
-                        targetHeight = srcH * scale,
+                        targetX = xSpan.start * scale,
+                        targetY = ySpan.start * scale,
+                        targetWidth = xSpan.size * scale,
+                        targetHeight = ySpan.size * scale,
                     ),
                 )
             }
@@ -111,15 +110,29 @@ class DefaultTilePlanner : TilePlanner {
         }
     }
 
-    private fun axisTileCount(dimension: Int, tileSize: Int, stride: Int): Int {
-        if (dimension <= tileSize) return 1
-        return PixelOps.ceilDiv(dimension - tileSize, stride) + 1
-    }
+    private data class AxisSpan(val start: Int, val size: Int)
 
-    private fun tileStart(index: Int, stride: Int, dimension: Int, tileSize: Int): Int {
-        if (dimension <= tileSize) return 0
-        val rawStart = index * stride
-        return min(rawStart, dimension - tileSize)
+    /**
+     * Distributes [dimension] across the minimum number of tiles (<= [maxTileSize]) so all
+     * tiles are evenly sized (max 1 px difference) and every adjacent pair shares the exact
+     * configured [overlap].
+     */
+    private fun partitionAxis(dimension: Int, maxTileSize: Int, overlap: Int): List<AxisSpan> {
+        if (dimension <= maxTileSize) return listOf(AxisSpan(start = 0, size = dimension))
+        val stride = maxTileSize - overlap
+        val count = PixelOps.ceilDiv(dimension - maxTileSize, stride) + 1
+        val totalSpan = dimension + (count - 1) * overlap
+        val baseSize = totalSpan / count
+        val remainder = totalSpan % count
+
+        val spans = ArrayList<AxisSpan>(count)
+        var start = 0
+        for (i in 0 until count) {
+            val size = baseSize + if (i < remainder) 1 else 0
+            spans.add(AxisSpan(start = start, size = size))
+            start += size - overlap
+        }
+        return spans
     }
 
     private companion object {
